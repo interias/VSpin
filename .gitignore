@@ -37,3 +37,6 @@ export_presets.cfg
 *.swp
 .DS_Store
 Thumbs.db
+
+# Live-Look (Entwicklerwerkzeug): persönliche Arbeitsdatei
+games/island-ride/dev/live_look.json
