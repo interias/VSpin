@@ -146,14 +146,30 @@ func setup(main: Node3D, compat: bool = is_compatibility_renderer()) -> void:
 	lights.setup(world, main.get_node_or_null("Track/Rider/Model/Lean/Bike"))
 	_build_rain()
 	_build_stars()
-	if world != null:
-		for node in world.find_children("*", "GeometryInstance3D", true, false):
-			var material := (node as GeometryInstance3D).material_override as StandardMaterial3D
-			if material != null and material.albedo_texture == null and material != world.motion.cloud_material \
-					and material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and material not in _tinted:
-				material.set_meta("profile_base", material.albedo_color)
-				_tinted.append(material)
+	_collect_tinted()
 	apply_now()
+
+
+## Die Welt wurde neu gebaut (DevWorldRebuild): Lichter, Tönung und Jahreszeit auf die neue legen.
+func set_world(next: IslandWorld) -> void:
+	world = next
+	lights.set_world(next)
+	_collect_tinted()
+	applied_season = ""
+	apply_now()
+	world.motion.set_wind(current["wind"])
+
+
+func _collect_tinted() -> void:
+	_tinted.clear()
+	if world == null:
+		return
+	for node in world.find_children("*", "GeometryInstance3D", true, false):
+		var material := (node as GeometryInstance3D).material_override as StandardMaterial3D
+		if material != null and material.albedo_texture == null and material != world.motion.cloud_material \
+				and material.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and material not in _tinted:
+			material.set_meta("profile_base", material.albedo_color)
+			_tinted.append(material)
 
 
 ## Läuft das Spiel im Compatibility-Renderer (Web-Export, `--rendering-method gl_compatibility`)?

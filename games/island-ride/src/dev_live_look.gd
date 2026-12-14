@@ -5,6 +5,8 @@
 ##   nature_tint   {Materialname: [r, g, b]} – Faktoren über dem Farbton der Jahreszeit (IslandWorld.tint_nature)
 ##   sky           {"time": Stunde 0–24 | "realtime" | "timelapse", "weather": Weather.STATES | "changing",
 ##                  "season": Season.PHASES | "real"}
+##   world         {"seed": ganze Zahl ab 0, "vegetation": 0–2, "hills": 0–3, "rebuild": ganze Zahl} – baut die
+##                 Landschaft während der Fahrt neu (DevWorldRebuild, IslandWorld.LANDSCAPE). Nur die Insel-Strecke.
 ##   sound_volume  0–1
 ##   wind_volume   0–1
 ## Es gilt immer „Einstellungen des Spielers + Datei“: ein gelöschter Schlüssel kehrt zum Spielerwert zurück. Die
@@ -19,7 +21,8 @@ extends Node
 const FLAG := "--live-look"
 const DEFAULT_PATH := "res://dev/live_look.json"
 const POLL_S := 0.5
-const KEYS := ["nature_tint", "sky", "sound_volume", "wind_volume"]
+const KEYS := ["nature_tint", "sky", "world", "sound_volume", "wind_volume"]
+const WORLD_RANGES := {"seed": [0.0, 1000000.0], "vegetation": [0.0, 2.0], "hills": [0.0, 3.0], "rebuild": [0.0, 1000000.0]}
 const SKY_KEYS := ["time", "weather", "season"]
 
 var main: Node3D
@@ -29,6 +32,7 @@ var _text := ""
 var _look: Dictionary = {}
 var _since_poll := INF
 var _warning: Label
+var rebuild: DevWorldRebuild
 
 
 ## Läuft das Werkzeug? Die Parameter sind für Tests injizierbar.
@@ -51,6 +55,9 @@ func setup(main_scene: Node3D, file_path: String = DEFAULT_PATH) -> void:
 	_warning.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	_warning.add_theme_constant_override("outline_size", 5)
 	main.hud.add_child(_warning)
+	rebuild = DevWorldRebuild.new()
+	rebuild.main = main_scene
+	add_child(rebuild)
 	print("Live-Look aktiv: ", ProjectSettings.globalize_path(path))
 
 
@@ -104,6 +111,15 @@ static func check(data: Variant) -> String:
 	for key in ["sound_volume", "wind_volume"]:
 		if data.has(key) and not _in_range(data[key], 0.0, 1.0):
 			return "%s: Zahl von 0 bis 1" % key
+	var world: Variant = data.get("world", {})
+	if not world is Dictionary:
+		return "world: Objekt"
+	for key in world:
+		if not WORLD_RANGES.has(key):
+			return "unbekannter Schlüssel „world.%s“" % key
+		var span: Array = WORLD_RANGES[key]
+		if not _in_range(world[key], span[0], span[1]):
+			return "world.%s: Zahl von %d bis %d" % [key, span[0], span[1]]
 	var tints: Variant = data.get("nature_tint", {})
 	if not tints is Dictionary:
 		return "nature_tint: Objekt"
@@ -144,6 +160,8 @@ func _apply(look: Dictionary) -> void:
 	# Himmel nur bei Änderung: sonst spränge das wechselnde Wetter bei jedem Speichern.
 	if before.get("sky", {}) != look.get("sky", {}):
 		_apply_sky(look.get("sky", {}))
+	if before.get("world", {}) != look.get("world", {}):
+		rebuild.request(look.get("world", {}))
 	if look.has("nature_tint") or before.has("nature_tint"):
 		IslandWorld.tint_nature(_tint())
 	var settings: GraphicsSettings = main.settings_menu.settings

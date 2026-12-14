@@ -161,13 +161,13 @@ static func _save_cache(terrain: IslandTerrain, key: String, path: String) -> vo
 ## Großräumig folgt das Gelände den Straßenhöhen (weiches Mittel über die ganze Insel, damit die Straße nicht auf
 ## einem Damm oder in einer Schlucht liegt), darüber Gipfel, Rauschen und die Küstenform; nahe der Straße
 ## formt `fit_to_road()` das Gelände exakt unter die Fahrbahn.
-static func generate(road: PackedVector3Array) -> IslandTerrain:
+static func generate(road: PackedVector3Array, hills: float = 1.0) -> IslandTerrain:
 	var terrain := IslandTerrain.new()
 	var macro := _macro_field(road)
 	for row in range(terrain.rows):
 		for col in range(terrain.columns):
 			var p := terrain.vertex_xz(col, row)
-			terrain.heights[row * terrain.columns + col] = natural_height(p.x, p.y, _macro_at(macro, p.x, p.y))
+			terrain.heights[row * terrain.columns + col] = natural_height(p.x, p.y, _macro_at(macro, p.x, p.y), hills)
 	terrain.fit_to_road(road)
 	return terrain
 
@@ -302,13 +302,14 @@ static func land(x: float, z: float) -> float:
 
 ## Natürliche Geländehöhe an (x, z) über der großräumigen Höhe `base` (aus den Straßenhöhen): Gipfel (Puig)
 ## über der Hochebene im Nordwesten, Rauschen, hohe Felsküste im Westen, flache Küste im Süden und Osten.
-static func natural_height(x: float, z: float, base: float) -> float:
+## `hills` skaliert Gipfel und Rauschen (Live-Look, IslandWorld.landscape); die Straße bleibt, wo sie ist.
+static func natural_height(x: float, z: float, base: float, hills: float = 1.0) -> float:
 	var l := land(x, z)
 	if l <= 0.0:
 		return maxf(1.5 + l * 800.0, SEA_FLOOR_M)
 	var interior := base \
-			+ 90.0 * exp(-(pow((x + 330.0) / 260.0, 2.0) + pow((z + 730.0) / 190.0, 2.0))) \
-			+ 14.0 * _noise_2d(x, z)
+			+ hills * 90.0 * exp(-(pow((x + 330.0) / 260.0, 2.0) + pow((z + 730.0) / 190.0, 2.0))) \
+			+ hills * 14.0 * _noise_2d(x, z)
 	# Küstenabfall: im Westen steile Klippen, im Süden/Osten flach; an der Küstenstraße von der Straße zum Meer.
 	var shore := lerpf(lerpf(0.02, 0.1, smoothstep(-600.0, 0.0, x)), COAST_SHORE, _coast_weight(x, z))
 	return 1.5 + (maxf(interior, 2.0) - 1.5) * smoothstep(0.0, shore, l)
@@ -391,6 +392,17 @@ static func _noise_2d(x: float, z: float) -> float:
 
 ## Dreiecksnetz des Geländes mit Normalen und Vertex-Farben.
 func build_mesh() -> ArrayMesh:
+	return mesh_from(mesh_arrays())
+
+
+static func mesh_from(arrays: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## Die Daten zu `build_mesh()` – reines Rechnen, auch in einem Hintergrund-Thread.
+func mesh_arrays() -> Array:
 	var count := columns * rows
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -452,6 +464,4 @@ func build_mesh() -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
+	return arrays

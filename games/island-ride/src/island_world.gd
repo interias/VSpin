@@ -70,8 +70,14 @@ const CYPRESS_COLORS := {
 	"woodBark": Color(0.36, 0.27, 0.2),
 }
 
+## Landschaftswerte (Live-Look): `seed` (0 = die Insel wie ausgeliefert), `vegetation` (Dichte), `hills` (Höhe der
+## Berge abseits der Straße), `rebuild` (Zähler: eine neue Zahl baut neu). Vor `build()` setzen.
+const LANDSCAPE := {"seed": 0, "vegetation": 1.0, "hills": 1.0, "rebuild": 0}
+var landscape := LANDSCAPE.duplicate()
+
 ## Wird von `build()` gesetzt.
 var terrain: IslandTerrain
+var terrain_mesh: ArrayMesh = null
 var track: Track
 var landmarks: IslandLandmarks
 ## Gras, Unterholz und Sträucher entlang der Strecke (#38), Kind `Vegetation`.
@@ -83,7 +89,10 @@ var motion: WorldMotion
 ## Compatibility-Renderer (Web)? Dann wird die Vegetation abgespeckt (#38); vor `build()` injizierbar (Tests).
 var compatibility := SkyController.is_compatibility_renderer()
 
+## Netz des unveränderten Geländes, einmal pro Prozess.
 static var _terrain_mesh: ArrayMesh = null
+var _mesh_arrays := []
+var _steps: Array = []
 static var _models := {}
 ## Jahreszeit (#39): Faktor je Materialname der Kenney-Modelle (`tint_nature`) und die umgefärbten Materialien
 ## [Material, Materialname, Farbe vom Laden].
@@ -94,29 +103,103 @@ static var _nature_materials := []
 ## Baut die Welt für `course_track` (Pfad mit Insel-Kurve). Die Pfad-Koordinaten sind Weltkoordinaten
 ## (der Pfad liegt im Ursprung).
 func build(course_track: Track) -> void:
+	var steps := build_steps(course_track)
+	var i := 0
+	while i < steps.size():  # ein Schritt kann weitere anhängen
+		steps[i][0].call()
+		i += 1
+
+
+## Bauschritte in Reihenfolge, je [Callable, im Hintergrund-Thread erlaubt]. `build()` führt sie am Stück aus, der
+## Live-Umbau (DevWorldRebuild) einen je Bild. Landmarken, Fauna und Motion hängen ihre Teilschritte erst an, wenn
+## ihre Voraussetzungen gebaut sind (`_splice`). `reuse` ist eine fertige Welt, deren Gelände bei gleichem `hills` bleibt.
+func build_steps(course_track: Track, reuse: IslandWorld = null) -> Array:
 	track = course_track
-	terrain = IslandTerrain.for_course()
-	if _terrain_mesh == null:
-		_terrain_mesh = terrain.build_mesh()
-	var ground := _add_mesh("Terrain", _terrain_mesh, _vertex_color_material())
+	var steps := [
+		[_prepare_terrain.bind(reuse), true],
+		[_build_ground, false],
+		[_build_stations, false],
+	]
+	for part in [_build_harbour, _build_coast, _build_serpentines, _build_grove, _build_village, _build_descent,
+			_build_segment_gates]:
+		steps.append([part, false])
+	steps.append([_build_landmarks, false])
+	steps.append([_plan_vegetation, true])
+	steps.append([_build_vegetation_root, false])
+	for station in track.stations:
+		for kind in IslandVegetation.KINDS + IslandVegetation.SEASON_KINDS:
+			steps.append([_build_vegetation_kind.bind(station["id"], kind), false])
+	steps.append([_build_fauna.bind(steps), false])
+	_steps = steps
+	return steps
+
+
+## Teilschritte direkt hinter den laufenden Schritt `after` in die Liste setzen.
+func _splice(after: Callable, parts: Array[Callable]) -> void:
+	for i in range(_steps.size()):
+		if _steps[i][0] == after:
+			for k in range(parts.size()):
+				_steps.insert(i + 1 + k, [parts[k], false])
+			return
+
+
+func _prepare_terrain(reuse: IslandWorld) -> void:
+	if reuse != null and reuse.landscape["hills"] == landscape["hills"]:
+		terrain = reuse.terrain
+		terrain_mesh = reuse.terrain_mesh
+		return
+	# Nur das unveränderte Gelände kommt aus dem Cache bzw. geht hinein.
+	terrain = IslandTerrain.for_course() if landscape["hills"] == 1.0 \
+			else IslandTerrain.generate(IslandCourse.samples(), landscape["hills"])
+	if landscape["hills"] != 1.0 or _terrain_mesh == null:
+		_mesh_arrays = terrain.mesh_arrays()
+
+
+func _build_ground() -> void:
+	if terrain_mesh == null:
+		terrain_mesh = IslandTerrain.mesh_from(_mesh_arrays) if not _mesh_arrays.is_empty() else _terrain_mesh
+		_mesh_arrays = []
+		if landscape["hills"] == 1.0:
+			_terrain_mesh = terrain_mesh
+	var ground := _add_mesh("Terrain", terrain_mesh, _vertex_color_material())
 	var sea := PlaneMesh.new()
 	sea.size = Vector2(SEA_SIZE_M, SEA_SIZE_M)
 	_add_mesh("Sea", sea, WorldMotion.sea_material(terrain))
 	var road := _add_mesh("Road", track.road_mesh(), _vertex_color_material())
 	IslandVegetation.texture_ground(ground.material_override, road.material_override)
-	_build_stations()
-	_build_props()
-	_build_segment_gates()
+
+
+func _build_landmarks() -> void:
 	landmarks = IslandLandmarks.new(self)
-	landmarks.build()
+	_splice(_build_landmarks, landmarks.build_steps())
+
+
+func _plan_vegetation() -> void:
 	vegetation = IslandVegetation.new(self)
-	vegetation.build()
+	vegetation.prepare()
+
+
+func _build_vegetation_root() -> void:
+	vegetation.build_root()
+
+
+func _build_vegetation_kind(id: String, kind: String) -> void:
+	vegetation.build_kind(id, kind)
+
+
+func _build_fauna(steps: Array) -> void:
 	fauna = IslandFauna.new()
 	add_child(fauna)
-	fauna.setup(self)
+	var parts := fauna.setup_steps(self)
 	motion = WorldMotion.new()
-	add_child(motion)
-	motion.setup(self)
+	parts.append(add_child.bind(motion))
+	parts.append(_build_motion)
+	for part in parts:  # Fauna und Motion sind die letzten Bauschritte
+		steps.append([part, false])
+
+
+func _build_motion() -> void:
+	_splice(_build_motion, motion.setup_steps(self))
 
 
 func _vertex_color_material() -> StandardMaterial3D:
@@ -268,13 +351,11 @@ func _yaw_at(distance_m: float) -> float:
 	return atan2(-(b.x - a.x), -(b.z - a.z))
 
 
-func _build_props() -> void:
-	_build_harbour()
-	_build_coast()
-	_build_serpentines()
-	_build_grove()
-	_build_village()
-	_build_descent()
+## Zufallsgenerator einer Station; `seed` der Landschaft verschiebt ihn (0 = wie ausgeliefert).
+func scenery_rng(base: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = base if landscape["seed"] == 0 else hash([base, landscape["seed"]])
+	return rng
 
 
 ## Hafen (#15): Kai von der Straße bis zur Kaimauer an der Bucht, Poller, zwei Molen mit Leuchtfeuern, Boote am Kai
@@ -282,8 +363,7 @@ func _build_props() -> void:
 ## Ruderboote am Strand; Start/Ziel-Bogen. Modelle: Kenney (CC0, siehe ASSETS.md).
 func _build_harbour() -> void:
 	var node := _props_node("hafen")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1501
+	var rng := scenery_rng(1501)
 	var stone := Color(0.6, 0.58, 0.54)
 	# Kai: Segmente entlang der Straße (Oberkante auf Fahrbahnhöhe, über dem Gelände) bis zur geraden Kaimauer.
 	var bollards: Array[Transform3D] = []
@@ -415,8 +495,7 @@ func _segment_gate(gates: Node3D, segment: Dictionary, at: Vector3, yaw: float) 
 func _build_coast() -> void:
 	var node := _props_node("kueste")
 	var range_m := _station_range("kueste")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1502
+	var rng := scenery_rng(1502)
 	var wall: Array[Transform3D] = []
 	var models := {}
 	var slope_rocks := {}
@@ -640,8 +719,7 @@ func _model_lists(names: Array) -> Dictionary:
 func _build_serpentines() -> void:
 	var node := _props_node("serpentinen")
 	var range_m := _station_range("serpentinen")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1503
+	var rng := scenery_rng(1503)
 	var wall: Array[Transform3D] = []
 	var curbs: Array[Transform3D] = []
 	var models := _model_lists(SERPENTINE_ROCKS + LIMESTONE + COAST_BUSHES + COAST_PINES)
@@ -740,8 +818,7 @@ func _build_viewpoint(node: Node3D) -> void:
 func _build_grove() -> void:
 	var node := _props_node("hain")
 	var range_m := _station_range("hain")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1504
+	var rng := scenery_rng(1504)
 	var olives := _model_lists(OLIVE_TREES)
 	var models := _model_lists(GROVE_PINES + GROUND_PLANTS + COAST_BUSHES)
 	var terraces: Array[Transform3D] = []
@@ -787,8 +864,7 @@ func _build_grove() -> void:
 func _build_village() -> void:
 	var node := _props_node("bergdorf")
 	var range_m := _station_range("bergdorf")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1505
+	var rng := scenery_rng(1505)
 	var square := (range_m.x + range_m.y) / 2.0
 	var parts := {}
 	var pots: Array[Transform3D] = []
@@ -900,8 +976,7 @@ func _church(parts: Dictionary, at: Vector3, yaw: float) -> void:
 func _build_descent() -> void:
 	var node := _props_node("abfahrt")
 	var range_m := _station_range("abfahrt")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1506
+	var rng := scenery_rng(1506)
 	var wall: Array[Transform3D] = []
 	var models := _model_lists(COAST_PINES + COAST_BUSHES + LIMESTONE + ["tree_palmTall"])
 	var olives := _model_lists(OLIVE_TREES)

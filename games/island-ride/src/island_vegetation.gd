@@ -87,6 +87,7 @@ const TEXTURE_SIZE := 256
 ## Lagen je Station und Art: placements[station_id][art] = PackedVector3Array (Weltposition des Fußpunkts).
 var placements := {}
 var world: IslandWorld
+var _prepared := {}
 
 ## Aktuelle Farben (`set_palette`), geteilte Materialien und Meshes je Art, Detailtexturen.
 static var palette := PALETTE.duplicate()
@@ -96,7 +97,7 @@ static var _ground_texture: ImageTexture = null
 ## Aktuelles Bild der Bodentextur (headless liefert die Textur selbst nach einer Änderung noch das alte Bild).
 static var ground_image: Image = null
 static var _road_texture: ImageTexture = null
-## Fertige Instanzlisten je Profil ("forward"/"lite"): {station: {art: [Transform3D, Farbe, Streckenposition] …}}
+## Fertige Instanzlisten je Profil ("forward"/"lite") und Landschaft: {station: {art: [Transform3D, Farbe, Streckenposition] …}}
 ## und die Lagen dazu – einmal pro Prozess berechnet (die Welt ist deterministisch).
 static var _cache := {}
 
@@ -109,28 +110,40 @@ func _init(owner: IslandWorld) -> void:
 	world = owner
 
 
-func build() -> void:
+## Lagen berechnen oder aus dem Cache holen – ohne Knoten, auch in einem Hintergrund-Thread.
+func prepare() -> void:
+	var key := "%s|%d|%.3f|%.3f" % ["lite" if world.compatibility else "forward", world.landscape["seed"],
+			world.landscape["vegetation"], world.landscape["hills"]]
+	if not _cache.has(key):
+		if _cache.size() > 2:
+			_cache.clear()  # beim Ausprobieren sammelt sich sonst jede Variante an
+		_cache[key] = _plan(world.compatibility)
+	_prepared = _cache[key]
+	placements = _prepared["placements"]
+
+
+func build_root() -> void:
 	var root := Node3D.new()
 	root.name = "Vegetation"
 	world.add_child(root)
-	var profile := "lite" if world.compatibility else "forward"
-	if not _cache.has(profile):
-		_cache[profile] = _plan(world.compatibility)
-	var plan: Dictionary = _cache[profile]
-	placements = plan["placements"]
-	for station in plan["instances"]:
-		var node := Node3D.new()
+
+
+## Eine Art auf einer Station; legt den Stationsknoten beim ersten Aufruf an.
+func build_kind(station: String, kind: String) -> void:
+	var root := world.get_node("Vegetation")
+	var node := root.get_node_or_null(station) as Node3D
+	if node == null:
+		node = Node3D.new()
 		node.name = station
 		root.add_child(node)
-		for kind in KINDS + SEASON_KINDS:
-			var chunks := {}
-			for entry in plan["instances"][station][kind]:
-				var chunk := int(floorf(entry[2] / CHUNK_M))
-				if not chunks.has(chunk):
-					chunks[chunk] = []
-				chunks[chunk].append(entry)
-			for chunk in chunks:
-				_chunk(node, "%s%d" % [kind, chunk], kind, chunks[chunk])
+	var chunks := {}
+	for entry in _prepared["instances"][station][kind]:
+		var chunk := int(floorf(entry[2] / CHUNK_M))
+		if not chunks.has(chunk):
+			chunks[chunk] = []
+		chunks[chunk].append(entry)
+	for chunk in chunks:
+		_chunk(node, "%s%d" % [kind, chunk], kind, chunks[chunk])
 
 
 ## MultiMesh eines Stücks: Instanzen mit Farbe, ohne Schatten, mit Sichtweite.
@@ -161,8 +174,7 @@ func _plan(lite: bool) -> Dictionary:
 	for i in range(stations.size()):
 		var id: String = stations[i]["id"]
 		var range_m := world._station_range(id)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 1511 + i
+		var rng := world.scenery_rng(1511 + i)
 		instances[id] = {}
 		all_placements[id] = {}
 		for kind in KINDS + SEASON_KINDS:
@@ -190,7 +202,7 @@ func _scatter_kind(station: String, kind: String, range_m: Vector2, rng: RandomN
 	var radius: float = RADIUS_M[kind]
 	var scale: Vector2 = SCALE[kind]
 	var step := 2.0
-	var per_step: float = ATTEMPTS_PER_100M[kind] * step / 100.0
+	var per_step: float = ATTEMPTS_PER_100M[kind] * world.landscape["vegetation"] * step / 100.0
 	var carry := 0.0
 	var d := range_m.x + step / 2.0
 	while d < range_m.y:

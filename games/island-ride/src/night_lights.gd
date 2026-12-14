@@ -50,6 +50,16 @@ func setup(world: Node3D, bike: Node3D) -> void:
 	set_on(false)
 
 
+## Laternen einer neu gebauten Welt einsammeln; Vorrat und Radlampen bleiben.
+func set_world(world: Node3D) -> void:
+	points.clear()
+	if world != null:
+		_collect(world)
+	glows.free()
+	_build_glows()
+	set_on(on)
+
+
 ## Lichter an/aus.
 func set_on(value: bool) -> void:
 	on = value
