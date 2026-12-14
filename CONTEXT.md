@@ -58,6 +58,8 @@ Entscheidungen stehen als ADRs unter [`docs/adr/`](docs/adr/).
 |---|---|
 | **Runde** | Einmal den Rundkurs abfahren, in einer **Richtung** (im oder gegen den Uhrzeigersinn). |
 | **Fahrt** | Alles von Start bis Ende im Spiel: eine oder mehrere Runden, oder endlos. Nicht zu verwechseln mit der **Session** (ein Bridge-Lauf). |
+| **Unterbrochene Fahrt** | Eine **Fahrt** (Rundfahrt oder Training), die das Spiel während des Fahrens festhält und nach einem Neustart zum Fortsetzen oder Verwerfen anbietet; nie von selbst. Gleiche `ride_id`, ein Eintrag im **Fahrtenbuch**. Arcade wird nicht festgehalten. |
+| **Entwickler-Fahrt** | Eine fortgesetzte **Unterbrochene Fahrt** mit `--live-look` oder nach geänderter Strecke bzw. Fahrtlogik: keine Bestzeit, kein Ghost, kein Upload zu Garmin Connect. |
 | **Fahrt speichern** | Am Ende einer **Fahrt**: das Spiel schickt `save_ride`, die Bridge schreibt die **FIT-Datei** und lädt sie auf Wunsch einmal zu Garmin Connect hoch (#84). Erneutes Speichern schreibt dieselbe Datei (in einer späteren **Session** bleibt sie unverändert) und lädt nicht noch einmal hoch. |
 | **Bestzeit** | Schnellste Runde je Strecke und Richtung. |
 | **Ghost** | Halbtransparenter Mitfahrer, der eine frühere Runde nachfährt – standardmäßig die Bestzeit, wahlweise die letzte Fahrt. |

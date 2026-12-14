@@ -309,7 +309,7 @@ auf Wunsch einmal zu Garmin Connect hoch (ADR-0008, Nachtrag #84). Alle `t_ms` s
 
 | Feld | Regel |
 |---|---|
-| `ride_id` | 1–64 Zeichen aus `A–Z a–z 0–9 _ -`; Teil des Dateinamens. Gleiche `ride_id` = dieselbe Fahrt (Datei und Upload-Marke). |
+| `ride_id` | 1–64 Zeichen aus `A–Z a–z 0–9 _ -`; Teil des Dateinamens. Gleiche `ride_id` = dieselbe Fahrt (Datei und Upload-Marke). Setzt das Spiel eine Fahrt nach einem Neustart der Bridge fort, speichert es den Rest als `<ride_id>-2` (`-3` …): eine eigene Datei nur mit der Zeit seit dem Neustart. |
 | `start_t_ms`, `end_t_ms` | ganze Zahlen ≥ 0 (auch `123.0`), `end_t_ms` > `start_t_ms` und nicht nach der aktuellen Bridge-Zeit – eine Fahrt aus einem früheren Bridge-Lauf steht nicht in dieser Session-CSV. Ausnahme: Die Fahrtablage kennt die `ride_id` schon aus einem früheren Bridge-Lauf (siehe unten). |
 | `lap_end_t_ms` | optional (fehlt/`null` = keine Runde): Liste ganzer Zahlen, das Ende jeder vollen Runde. Werte außerhalb (Start, Ende] zählen nicht; ein Rest nach der letzten vollen Runde wird ein eigener Lap. |
 | `distance` | Streckenspur des Spiels, etwa 1 Hz: Liste von `[t_ms, Meter]`, `t_ms` streng steigend, Meter endliche Zahl ≥ 0 und nicht fallend; leer = Datei ohne Strecke und Geschwindigkeit. Arcade-Fahrten wie gefahren. Ein Frame darf höchstens 1 MiB groß sein (bei 1 Hz und auf 0,1 m gerundeten Metern reicht das für über 10 h). |

@@ -22,6 +22,9 @@ signal closed
 const STATE_ASK := "ask"
 const STATE_SAVING := "saving"
 const STATE_DONE := "done"
+## `upload_mode` of `open`: the switch starts off, or stays off.
+const UPLOAD_OFF := "off"
+const UPLOAD_LOCKED := "locked"
 ## So lange wartet das Spiel auf `ride_saved` (s): ein Upload kann dauern.
 const REPLY_TIMEOUT_S := 60.0
 ## Upload-Zustände, nach denen die Fahrt als erledigt gilt (kein „Erneut speichern“).
@@ -56,6 +59,7 @@ var _trace: RideTrace
 var _settings: GraphicsSettings
 var _settings_path := ""
 var _waited_s := 0.0
+var _upload_mode := ""
 var _margin: MarginContainer
 var _scroll: ScrollContainer
 
@@ -68,7 +72,9 @@ func _ready() -> void:
 
 ## Dialog öffnen: `trace` = Angaben der Fahrt, `summary` = Zeile zur Fahrt, `settings` hält die gemerkte Wahl des
 ## Schalters (gespeichert nach `settings_path`, "" = nur im Speicher). Fokus auf „Speichern“.
-func open(bus: BusClient, trace: RideTrace, summary: String, settings: GraphicsSettings, settings_path: String) -> void:
+## `notice` is shown under the summary; `upload_mode` (UPLOAD_*) overrides the remembered choice for this ride.
+func open(bus: BusClient, trace: RideTrace, summary: String, settings: GraphicsSettings, settings_path: String,
+		notice: String = "", upload_mode: String = "") -> void:
 	_bus = bus
 	_trace = trace
 	_settings = settings
@@ -81,8 +87,11 @@ func open(bus: BusClient, trace: RideTrace, summary: String, settings: GraphicsS
 	failure = ""
 	_waited_s = 0.0
 	labels["summary"].text = summary
-	upload_check.set_pressed_no_signal(_settings.garmin_upload if _settings.garmin_upload is bool \
-			else _bus.garmin_login == BusClient.GARMIN_LOGGED_IN)
+	labels["notice"].text = notice
+	labels["notice"].visible = not notice.is_empty()
+	_upload_mode = upload_mode
+	upload_check.set_pressed_no_signal(upload_mode.is_empty() and (_settings.garmin_upload \
+			if _settings.garmin_upload is bool else _bus.garmin_login == BusClient.GARMIN_LOGGED_IN))
 	visible = true
 	_scroll.scroll_vertical = 0
 	refresh()
@@ -182,7 +191,7 @@ func refresh() -> void:
 	(labels["login"] as Label).add_theme_color_override("font_color", login["color"])
 	(labels["howto"] as Label).text = login["howto"]
 	(labels["howto"] as Label).visible = not str(login["howto"]).is_empty()
-	upload_check.disabled = state == STATE_SAVING or (state == STATE_DONE and not can_retry())
+	upload_check.disabled = _upload_mode == UPLOAD_LOCKED or state == STATE_SAVING or (state == STATE_DONE and not can_retry())
 	(labels["status"] as Label).visible = state == STATE_SAVING
 	_show_result()
 	var save_button: Button = buttons["save"]
@@ -333,6 +342,7 @@ func _build() -> void:
 	content.add_theme_constant_override("separation", 10)
 	_scroll.add_child(content)
 	labels["summary"] = _line(content, "")
+	labels["notice"] = _line(content, "", COLOR_WARN)
 	_heading(content, "Garmin Connect")
 	labels["login"] = _line(content, "")
 	labels["howto"] = _line(content, "", COLOR_WARN)
