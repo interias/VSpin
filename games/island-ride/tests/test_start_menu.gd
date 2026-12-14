@@ -14,6 +14,7 @@ func after_each() -> void:
 	super.after_each()
 	if FileAccess.file_exists(SAVE_PATH):
 		DirAccess.remove_absolute(SAVE_PATH)
+	RideResume.clear(RideResume.path_for(SAVE_PATH))  # a test that quits mid-ride keeps the ride
 
 
 ## Hauptszene wie beim Spielstart (Startmenü), am Fake-Bus, ohne Trägheit, mit Test-Spielstand.

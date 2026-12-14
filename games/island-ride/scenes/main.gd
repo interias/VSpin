@@ -51,6 +51,13 @@
 ## Fahrt, nur mit Fahrzeit > 0 und nur mit Bridge am Bus und Telemetrie-Zeit der Fahrt – exportieren kann nur die Bridge
 ## (ADR-0008). Das Spiel führt dafür die Streckenspur (RideTrace, Bridge-Zeit); der Spielstand ist davon unberührt.
 ##
+## Unterbrochene Fahrt (RideResume): Rundfahrt und Training stehen während der Fahrt alle RESUME_SAVE_S Sekunden, bei
+## jedem Zustandswechsel und beim Schließen auf der Platte. Beim nächsten Start fragt `scenes/resume_dialog.gd`, ob sie
+## weitergeht; fortgesetzt beginnt sie pausiert. Dieselbe `ride_id` ersetzt ihren Fahrteintrag. Fortgesetzt mit
+## `--live-look` oder nach geänderter Strecke/Logik ist sie eine Entwickler-Fahrt (`dev_ride`): keine Bestzeit, kein
+## Ghost, kein Garmin-Upload. Wurde die Bridge dazwischen neu gestartet, beginnt ihre Zeit wieder bei 0: Die Spur für die
+## FIT-Datei fängt dann unter `<ride_id>-2` neu an und enthält nur die Zeit seit dem Neustart. Arcade wird nicht behalten.
+##
 ## Virtuelle Steigung (ADR-0007): das Spiel meldet die Steigung an der Fahrerposition per `set_grade`
 ## (Drosselung siehe GradeReporter), nur beim Fahren (`riding`). Am Trainer wird sie zum Widerstand (Spec #75).
 ## Sichere Grundlast: Verlässt die Fahrt `riding` – Pause per Taste, Verbindungspause, Ziel, zurück ins Menü –, geht
@@ -203,6 +210,15 @@ const WARDROBE := preload("res://scenes/wardrobe.gd")
 const DEVICES_MENU := preload("res://scenes/devices_menu.gd")
 ## Dialog „Fahrt speichern“ am Fahrtende (Spec #84).
 const RIDE_SAVE_DIALOG := preload("res://scenes/ride_save_dialog.gd")
+## Dialog „Unterbrochene Fahrt“ beim Start.
+const RESUME_DIALOG := preload("res://scenes/resume_dialog.gd")
+## Interval (s) at which the ride in progress is written to disk.
+const RESUME_SAVE_S := 5.0
+## A bridge whose time base moved by more than this (s) is a new run.
+const BRIDGE_RESTART_TOLERANCE_S := 15.0
+const DEV_RIDE_NOTICE := "Entwickler-Fahrt: keine Bestzeit, kein Ghost, kein Upload zu Garmin Connect."
+const SPLIT_NOTICE := "Die Bridge wurde während der Fahrt neu gestartet: Die FIT-Datei enthält nur die Zeit seit dem " \
+		+ "Neustart. Der Teil davor steht nur in der Session-CSV des früheren Bridge-Laufs."
 ## Ausrüstung des Arcade-Modus (Inventar der Beute; #49).
 const GEAR_MENU := preload("res://scenes/gear_menu.gd")
 ## Talentbaum des Arcade-Modus (Talente aus dem Arcade-Level; #53).
@@ -293,6 +309,19 @@ var devices_menu: CanvasLayer
 ## Dialog „Fahrt speichern“ (Kind `RideSaveDialog`) und die Angaben der laufenden Fahrt dafür (Spec #84).
 var ride_save_dialog: CanvasLayer
 var ride_trace: RideTrace
+## The ride's own id (logbook entry), its start (UTC) and whether it is a dev ride (see "Unterbrochene Fahrt").
+var ride_id := ""
+var ride_started := ""
+var dev_ride := false
+var resume_dialog: CanvasLayer
+var _resume_path := ""
+var _resume_save_s := 0.0
+## Part of the ride trace (> 1 after a bridge restart) and the ride distance at its start.
+var _trace_part := 1
+var _trace_offset_m := 0.0
+## Wall clock at bridge time 0 (s, NAN = unknown); after a resume it is compared once with the bridge's.
+var _bridge_anchor_s := NAN
+var _check_anchor := false
 var gear_menu: CanvasLayer
 var talent_menu: CanvasLayer
 ## Talente und Arcade-Level im Arcade-Lauf (#53); keine Erweiterung in `ArcadeStage.EXTENSIONS`, siehe `_ready`.
@@ -503,6 +532,12 @@ func _ready() -> void:
 	ride_save_dialog.name = "RideSaveDialog"
 	ride_save_dialog.closed.connect(_on_save_dialog_closed)
 	add_child(ride_save_dialog)
+	resume_dialog = RESUME_DIALOG.new()
+	resume_dialog.name = "ResumeDialog"
+	resume_dialog.resume_chosen.connect(_on_resume_chosen)
+	resume_dialog.discard_chosen.connect(_on_discard_chosen)
+	add_child(resume_dialog)
+	_resume_path = RideResume.path_for(save_path)
 	gear_menu = GEAR_MENU.new()
 	gear_menu.name = "GearMenu"
 	gear_menu.closed.connect(_on_gear_menu_closed)
@@ -571,6 +606,7 @@ func _ready() -> void:
 	bridge_launcher.begin()
 	model = RideModel.new(config, start_distance_m)
 	ride_trace = RideTrace.new()
+	ride_id = ride_trace.ride_id
 	_new_lap_timing()
 	_reset_progress()
 	hud.setup(track, world)
@@ -580,6 +616,7 @@ func _ready() -> void:
 		_enter_menu()
 		if connections_needed():
 			open_devices()  # erster Start mit Trainer: erst einrichten
+		_offer_resume()
 	else:
 		start_menu.close()
 		settings_menu.set_ride_active(true)
@@ -600,6 +637,9 @@ func _process(delta: float) -> void:
 	_trace_ride()
 	if state == STATE_RIDING:
 		_ride(delta)
+	_resume_save_s += delta
+	if _resume_save_s >= RESUME_SAVE_S:
+		store_ride_state()
 	_report_grade(delta)
 	_report_target_power()
 	power_average.add(bus.power_w() if not bus.power_estimated() else NAN, delta)
@@ -910,6 +950,14 @@ func start_ride(mode: String = SaveGame.MODE_ROUND_TRIP, lap_count: int = 1, gho
 	_ride_saved = false
 	_save_dialog_done = false
 	ride_trace = RideTrace.new()
+	ride_id = ride_trace.ride_id
+	ride_started = SaveGame.utc_now()
+	dev_ride = false
+	_trace_part = 1
+	_trace_offset_m = 0.0
+	_bridge_anchor_s = NAN
+	_check_anchor = false
+	RideResume.clear(_resume_path)  # a new ride replaces a kept one
 	_begin_companion_ride()
 	start_menu.close()
 	settings_menu.set_ride_active(true)
@@ -990,8 +1038,9 @@ func _new_lap_timing() -> void:
 ## Erfolge und Fahrerlevel für eine neue Fahrt: Stand vor der Fahrt aus dem Spielstand (Kilometer und Runden aller
 ## Fahrten), noch nichts Neues.
 func _reset_progress() -> void:
-	_km_before = save_game.total_km()
-	_laps_before = save_game.total_laps()
+	var own := save_game.ride(ride_id)  # a resumed ride is already in the logbook after a clean quit
+	_km_before = save_game.total_km() - float(own.get("distance_km", 0.0))
+	_laps_before = save_game.total_laps() - int(own.get("laps", 0))
 	_level_before = DriverLevel.level_for(_km_before)
 	ride_level = _level_before
 	_next_km = floorf(_km_before) + 1.0
@@ -1173,6 +1222,7 @@ func _on_settings_visibility_changed() -> void:
 		wardrobe.focus_default.call_deferred()  # … oder über der Garderobe
 		devices_menu.focus_default.call_deferred()  # … oder über den Geräten
 		ride_save_dialog.focus_default.call_deferred()  # … oder über dem Dialog „Fahrt speichern“
+		resume_dialog.focus_default.call_deferred()
 		gear_menu.focus_default.call_deferred()  # … oder über der Ausrüstung
 		talent_menu.focus_default.call_deferred()  # … oder über den Talenten
 
@@ -1204,6 +1254,7 @@ func return_to_menu() -> void:
 	if state != STATE_FINISHED and has_result:
 		_finish_ride()
 		return
+	RideResume.clear(_resume_path)
 	_save_ride()
 	if _open_save_dialog():
 		return
@@ -1223,7 +1274,7 @@ func _on_save_dialog_closed() -> void:
 func _open_save_dialog() -> bool:
 	if _save_dialog_done or stats.ride_time_s <= 0.0 or not bus.bus_connected:
 		return false
-	ride_trace.finish(bus.last_telemetry_t_ms, stats.distance_m)
+	ride_trace.finish(bus.last_telemetry_t_ms, stats.distance_m - _trace_offset_m)
 	if not ride_trace.exportable():
 		return false
 	_save_dialog_done = true
@@ -1231,14 +1282,16 @@ func _open_save_dialog() -> bool:
 		state = STATE_SAVING
 		state_changed.emit(state)
 	ride_save_dialog.open(bus, ride_trace, "Fahrzeit %s · %.1f km" % [format_time(stats.ride_time_s), stats.distance_m / 1000.0],
-			settings_menu.settings, settings_path)
+			settings_menu.settings, settings_path,
+			"\n".join(([DEV_RIDE_NOTICE] if dev_ride else []) + ([SPLIT_NOTICE] if _trace_part > 1 else [])),
+			ride_save_dialog.UPLOAD_LOCKED if dev_ride else (ride_save_dialog.UPLOAD_OFF if _trace_part > 1 else ""))
 	return true
 
 
 ## Streckenspur der Fahrt mitführen (RideTrace): jedes Bild in Fahren und Pausen, in Bridge-Zeit.
 func _trace_ride() -> void:
 	if state == STATE_RIDING or state == STATE_PAUSED_MANUAL or state == STATE_PAUSED_CONNECTION:
-		ride_trace.sample(bus.last_telemetry_t_ms, stats.distance_m, state == STATE_RIDING)
+		ride_trace.sample(bus.last_telemetry_t_ms, stats.distance_m - _trace_offset_m, state == STATE_RIDING)
 
 
 func _enter_menu() -> void:
@@ -1272,7 +1325,8 @@ func _enter_menu() -> void:
 ## Erfolgen (ohne Einblendung – die neuen Erfolge stehen im Ergebnis).
 func _finish_ride() -> void:
 	state = STATE_FINISHED
-	ride_trace.finish(bus.last_telemetry_t_ms, stats.distance_m)
+	RideResume.clear(_resume_path)
+	ride_trace.finish(bus.last_telemetry_t_ms, stats.distance_m - _trace_offset_m)
 	_end_companion_ride()
 	hud.end_celebration()  # „neu!“ steht im Ergebnis; die Einblendung stünde dahinter
 	hud.clear_popups()  # ebenso die Popups (#49)
@@ -1311,8 +1365,11 @@ func _save_ride() -> void:
 		entry["training"] = training.unit["name"]
 		entry["training_score"] = snappedf(score, 0.001) if not is_nan(score) else 0.0
 	arcade_stage.save(entry, save_game)
-	save_game.add_ride(entry)
-	if records_count():
+	entry["ride_id"] = ride_id
+	if dev_ride:
+		entry["dev"] = true
+	save_game.put_ride(entry)
+	if records_count() and not dev_ride:
 		_record_round_trip()
 	# Gesamtstand mit dieser Fahrt: holt auch nach, was ein älterer Spielstand schon erfüllt (ohne Einblendung – im
 	# Ergebnis stehen die neuen Erfolge und das Level).
@@ -1323,6 +1380,155 @@ func _save_ride() -> void:
 	_check_level(false)
 	if not save_path.is_empty():
 		save_game.save_file(save_path)
+
+
+## Writes the ride in progress to disk (nothing to keep: menu, result, arcade, no riding time yet).
+func store_ride_state() -> void:
+	_resume_save_s = 0.0
+	if _resume_path.is_empty() or arcade_stage.is_active() or stats.ride_time_s <= 0.0 \
+			or not state in [STATE_RIDING, STATE_PAUSED_MANUAL, STATE_PAUSED_CONNECTION]:
+		return
+	var lap := RideResume.take(lap_timing, ["lap_times", "lap_time_s", "best_before_s", "_distance_m", "_next_line_m",
+			"_lap_start_m", "_finish_m"])
+	for key in ["_ghost", "best_ghost", "last_ghost"]:
+		var recording: Ghost = lap_timing.get(key)
+		lap[key] = _ghost_state(recording)
+	RideResume.write(_resume_path, {
+		"saved_unix": Time.get_unix_time_from_system(),
+		"ride_id": ride_id,
+		"started": ride_started,
+		"dev": dev_ride,
+		"fingerprint": RideResume.fingerprint(config, track),
+		"mode": ride_mode,
+		"laps": laps,
+		"direction": track.direction,
+		"ride_kind": ride_kind,
+		"ghost_choice": _ghost_choice,
+		"ghost": _ghost_state(ghost),
+		"gear": gears.gear,
+		"distance_m": model.distance_m,
+		"stats": RideResume.take(stats, ["ride_time_s", "work_j", "has_energy", "distance_m", "_cadence_seconds"]),
+		"pulse": RideResume.take(pulse_stats, ["pulse_time_s", "max_bpm", "_bpm_seconds", "_zone_seconds"]),
+		"training": training.unit if training != null else {},
+		"ftp": save_game.ftp(),
+		"training_state": RideResume.take(training, ["elapsed_s", "ridden_s", "on_target_s"]) if training != null else {},
+		"lap_length_m": lap_timing.lap_length_m,
+		"lap": lap,
+		"segments": RideResume.take(lap_timing.segments, ["results", "best_before", "_time_s", "_distance_m", "_active"]),
+		"trace": RideResume.take(ride_trace, ["ride_id", "start_t_ms", "end_t_ms", "lap_end_t_ms", "distance", "valid",
+				"_interval_ms"]),
+		"trace_part": _trace_part,
+		"trace_offset_m": _trace_offset_m,
+		"bridge_anchor_s": _bridge_anchor_s,
+		"achievements": ride_achievements,
+		"level": ride_level,
+	})
+
+
+static func _ghost_state(recording: Ghost) -> Dictionary:
+	return RideResume.take(recording, ["lap_length_m", "sample_s", "time_s", "distance_m", "_last_t", "_last_d"]) \
+			if recording != null else {}
+
+
+static func _ghost_from(values: Dictionary) -> Ghost:
+	if values.is_empty():
+		return null
+	var recording := Ghost.new()
+	RideResume.restore(recording, values)
+	return recording
+
+
+## Continues a kept ride (RideResume.read) where it stopped, paused until the rider presses P.
+func resume_ride(kept: Dictionary) -> void:
+	start_ride(kept["mode"], kept["laps"], "", kept["training"], kept["direction"])
+	ride_id = kept["ride_id"]
+	ride_started = kept["started"]
+	dev_ride = kept["dev"] or live_look != null or kept["fingerprint"] != RideResume.fingerprint(config, track)
+	ride_kind = kept["ride_kind"]
+	_ride_kind_open = false
+	_ghost_choice = kept["ghost_choice"]
+	ghost = _ghost_from(kept["ghost"])
+	ghost_rider.visible = ghost != null
+	_new_lap_timing()
+	model.distance_m = kept["distance_m"]
+	gears.gear = kept["gear"]
+	RideResume.restore(stats, kept["stats"])
+	var pulse: Dictionary = kept["pulse"].duplicate()
+	if pulse["_zone_seconds"].size() != pulse_stats.zone_seconds().size():
+		pulse.erase("_zone_seconds")  # zones were set or removed in between
+	RideResume.restore(pulse_stats, pulse)
+	if training != null:
+		training = Training.new(kept["training"], kept["ftp"])
+		RideResume.restore(training, kept["training_state"])
+	_resume_laps(kept)
+	ride_trace = RideTrace.new(kept["trace"]["ride_id"])
+	RideResume.restore(ride_trace, kept["trace"])
+	_trace_part = kept["trace_part"]
+	_trace_offset_m = kept["trace_offset_m"]
+	_bridge_anchor_s = kept["bridge_anchor_s"]
+	_check_anchor = true
+	_reset_progress()
+	ride_achievements = kept["achievements"]
+	ride_level = kept["level"]
+	_next_km = floorf(_km_before + stats.distance_m / 1000.0) + 1.0
+	_panorama_m = model.distance_m
+	_manual_pause = true
+	_set_camera_mode(CAMERA_FOLLOW)
+	_update_state()
+	_update_view()
+	_update_camera(0.0, true)
+	store_ride_state()
+
+
+## Lap and segment times of a kept ride. On a road of another length only the finished laps carry over.
+func _resume_laps(kept: Dictionary) -> void:
+	var lap: Dictionary = kept["lap"].duplicate()
+	var length := lap_timing.lap_length_m
+	if absf(length - float(kept["lap_length_m"])) > 1.0:
+		lap_timing.lap_times.assign(lap["lap_times"])
+		lap_timing._distance_m = model.distance_m
+		lap_timing._lap_start_m = model.distance_m
+		lap_timing._next_line_m = (floorf(model.distance_m / length) + 1.0) * length
+		if laps > 0:
+			lap_timing._finish_m = lap_timing._next_line_m + maxi(laps - lap_timing.lap_times.size() - 1, 0) * length
+		lap_timing._ghost = null
+		lap_timing.segments._distance_m = model.distance_m
+	else:
+		for key in ["_ghost", "best_ghost", "last_ghost"]:
+			lap_timing.set(key, _ghost_from(lap[key]))
+			lap.erase(key)
+		RideResume.restore(lap_timing, lap)
+		RideResume.restore(lap_timing.segments, kept["segments"])
+	finish_distance_m = lap_timing.finish_m()
+
+
+## On start: ask about a kept ride. It never goes on by itself.
+func _offer_resume() -> void:
+	var kept := RideResume.read(_resume_path)
+	if kept.is_empty():
+		return
+	var title: String = kept["training"].get("name", "Rundfahrt")
+	var minutes := maxi(roundi((Time.get_unix_time_from_system() - float(kept["saved_unix"])) / 60.0), 0)
+	start_menu.close()
+	resume_dialog.open("%s · Fahrzeit %s · %.1f km\nUnterbrochen vor %s" % [title, format_time(kept["stats"]["ride_time_s"]),
+			kept["stats"]["distance_m"] / 1000.0,
+			"%d min" % minutes if minutes < 120 else "%d Stunden" % roundi(minutes / 60.0)])
+
+
+func _on_resume_chosen() -> void:
+	resume_dialog.close()
+	devices_menu.close()
+	var kept := RideResume.read(_resume_path)
+	if kept.is_empty():
+		start_menu.open()
+		return
+	resume_ride(kept)
+
+
+func _on_discard_chosen() -> void:
+	resume_dialog.close()
+	RideResume.clear(_resume_path)
+	start_menu.open()
 
 
 ## Rundfahrt: neue Bestzeit samt Ghost, letzte Runde als Ghost, Medaillen und Segmentzeiten in den Spielstand.
@@ -1385,6 +1591,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _on_quit_requested() -> void:
 	_end_companion_ride()
+	store_ride_state()
 	_save_ride()
 	quit_requested.emit()
 	if quit_on_request:
@@ -1394,6 +1601,7 @@ func _on_quit_requested() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_end_companion_ride()
+		store_ride_state()
 		_save_ride()  # Fenster geschlossen mitten in der Fahrt
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_release_ptt()  # Fenster verloren: das Loslassen der Leertaste käme nie an
@@ -1567,7 +1775,7 @@ func lap_result() -> String:
 	var best := lap_timing.best_s()
 	var text := "%s: %s\n%s: %s\nBestzeit: %s%s" % ["Runde" if times.size() == 1 else "Runden", " · ".join(times),
 			"Medaille" if times.size() == 1 else "Medaillen", Medals.summary(medals),
-			format_time(best, true) if is_finite(best) else "–", " – neu!" if lap_timing.new_best() else ""]
+			format_time(best, true) if is_finite(best) else "–", " – neu!" if lap_timing.new_best() and not dev_ride else ""]
 	var segments := []
 	for segment in track.segments:
 		var fastest := {}
@@ -1642,7 +1850,7 @@ func segment_result_text(result: Dictionary) -> String:
 	var medal := Medals.name_of(segment_medal(result))
 	if not medal.is_empty():
 		text += " · " + medal
-	if result["new_best"]:
+	if result["new_best"] and not dev_ride:
 		text += " – neue Bestzeit!"
 	return text
 
@@ -1663,6 +1871,7 @@ func _update_state() -> void:
 		if state == STATE_PAUSED_CONNECTION:
 			grade_reporter.reset()  # nach der Rückkehr Steigung neu melden
 		state_changed.emit(state)
+		store_ride_state()
 
 
 ## Ein Zeitschritt Fahrt: Fahrmodell, Statistik, Rundenwertung, Training und Ziel. Den Schritt über die Ziellinie
@@ -1688,7 +1897,7 @@ func _ride(delta: float) -> void:
 	arcade_stage.advance(model.distance_m, used)
 	var segments_before := lap_timing.segments.results.size()
 	var laps_done := lap_timing.advance(model.distance_m, used)
-	if laps_done > 0 and records_count() and lap_timing.last_lap_is_new_best():
+	if laps_done > 0 and records_count() and not dev_ride and lap_timing.last_lap_is_new_best():
 		hud.celebrate("Neue Bestzeit!  %s" % format_time(lap_timing.lap_times[-1], true))
 	for i in range(segments_before, lap_timing.segments.results.size()):
 		hud.celebrate(segment_result_text(lap_timing.segments.results[i]))
@@ -1862,7 +2071,7 @@ func _report_laps_and_segments(laps_done: int, segments_before: int) -> void:
 	var times := lap_timing.lap_times
 	for i in range(times.size() - laps_done, times.size()):
 		companion_event("lap", {"lap": i + 1, "time_s": snappedf(times[i], 0.01)})
-		if not records_count():
+		if not records_count() or dev_ride:
 			continue
 		var medal := lap_medal(i)
 		if medal != Medals.NONE:
@@ -2048,8 +2257,31 @@ func gears_off_text() -> String:
 
 func _on_telemetry(_message: Dictionary) -> void:
 	_data_since_loss = true
+	if state != STATE_MENU:
+		_watch_bridge_time()
 	if _ride_kind_open and state != STATE_MENU:
 		_fix_ride_kind()
+
+
+## Keeps the bridge's time base; after a resume a moved one means the bridge was restarted: its time starts at 0 again and
+## the earlier samples are in another session, so the ride trace starts over as a part of its own.
+func _watch_bridge_time() -> void:
+	var anchor := Time.get_unix_time_from_system() - bus.last_telemetry_t_ms / 1000.0
+	if not _check_anchor:
+		if is_nan(_bridge_anchor_s):
+			_bridge_anchor_s = anchor
+		return
+	_check_anchor = false
+	var before := _bridge_anchor_s
+	_bridge_anchor_s = anchor
+	if not ride_trace.started():
+		return
+	var back: bool = bus.last_telemetry_t_ms < int(ride_trace.distance[-1][0])
+	if back or (not is_nan(before) and absf(anchor - before) > BRIDGE_RESTART_TOLERANCE_S):
+		_trace_part += 1
+		_trace_offset_m = stats.distance_m
+		ride_trace = RideTrace.new("%s-%d" % [ride_id, _trace_part])
+		hud.celebrate("Bridge neu gestartet: FIT-Datei nur ab jetzt")
 
 
 func _on_status_changed(new_state: String) -> void:

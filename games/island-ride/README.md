@@ -622,6 +622,20 @@ von ~15 min sind rund 900 Zahlen. Aufgezeichnet werden nur volle Runden (Beginn 
 die Rundenwertung (`LapTiming.best_ghost`/`last_ghost`), Logik in `src/ghost.gd`. Für spätere Pakete (Panorama-Momente
 nicht mit Ghost, #43) fragt man `ghost_active()` der Hauptszene ab.
 
+### Unterbrochene Fahrt
+
+Rundfahrt und Training stehen während der Fahrt in `savegame.ride.dat` neben dem Spielstand (alle 5 s, bei jedem
+Zustandswechsel und beim Schließen; im Web im Browser-Speicher). Beim nächsten Start fragt das Spiel: **Fortsetzen**
+(beginnt pausiert, `P` fährt weiter) oder **Verwerfen**. Ein sauberes Beenden trägt die Fahrt wie bisher ins
+Fahrtenbuch ein; fortgesetzt ersetzt sie diesen Eintrag. Logik in `src/ride_resume.gd`.
+
+| Fall | Folge |
+|---|---|
+| Bridge lief weiter | eine FIT-Datei über die ganze Fahrt (gleiche `ride_id`) |
+| Bridge neu gestartet (auch: die vom Spiel gestartete endet mit ihm) | FIT-Datei nur ab dem Neustart, `<ride_id>-2`, Upload vorab aus; der Teil davor steht nur in der alten Session-CSV |
+| Fortgesetzt mit `--live-look` oder nach geänderter Strecke/Logik | Entwickler-Fahrt: keine Bestzeit, kein Ghost, kein Garmin-Upload |
+| Arcade | wird nicht festgehalten |
+
 ### Erfolge, Fahrerlevel und Fahrtenbuch (#35)
 
 **Erfolge** (`src/achievements.gd`): 27 einmalige Meilensteine in sechs Kategorien – Strecke (1/10/100/500/1000 km

@@ -143,6 +143,23 @@ func add_ride(entry: Dictionary) -> void:
 	rides().append(entry)
 
 
+## The logbook entry of the ride `ride_id` ({} = none).
+func ride(ride_id: String) -> Dictionary:
+	for entry in rides():
+		if entry is Dictionary and not ride_id.is_empty() and entry.get("ride_id") == ride_id:
+			return entry
+	return {}
+
+
+## Like `add_ride`, but replaces the entry of the same `ride_id` (a resumed ride is saved again).
+func put_ride(entry: Dictionary) -> void:
+	var existing := ride(str(entry.get("ride_id", "")))
+	if existing.is_empty():
+		add_ride(entry)
+	else:
+		rides()[rides().find(existing)] = entry
+
+
 ## Name des Wertungsbereichs `area` ("best_times", "segment_best_times", "medals", "ghosts") für die Geräteart `kind`:
 ## Kadenzmodell der bisherige, Leistungsmodell mit POWER_PREFIX.
 static func scoring_area(area: String, kind: String) -> String:
