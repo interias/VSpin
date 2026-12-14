@@ -19,11 +19,13 @@ const DEFAULT_RANGE := Vector2(60.0, 180.0)
 const MIN_SPAN_BPM := 40.0
 const RANGE_MARGIN_BPM := 5.0
 const INSET_PX := 2.0
-const LABEL_FONT_SIZE := 12
-const BAND_ALPHA := 0.24
+const LABEL_FONT_SIZE := 15
+const BAND_ALPHA := 0.34
 const NEUTRAL_COLOR := Color(1.0, 1.0, 1.0, 0.08)
 const LINE_COLOR := Color(1.0, 1.0, 1.0, 0.95)
-const LABEL_COLOR := Color(0.84, 0.88, 0.9, 0.8)
+const LABEL_COLOR := Color(0.95, 0.97, 1.0, 0.95)
+const OUTLINE_COLOR := Color(0.0, 0.0, 0.0, 0.75)
+const GRID_COLOR := Color(1.0, 1.0, 1.0, 0.18)
 
 ## (Fahrzeit s, Puls bpm) je gespeichertem Punkt, älteste zuerst.
 var samples: Array[Vector2] = []
@@ -144,16 +146,30 @@ func _draw() -> void:
 	for band in bands:
 		draw_rect(band["rect"], Color(HeartRateZones.color_for(band["zone"]), BAND_ALPHA))
 	var font := get_theme_default_font()
-	draw_string(font, Vector2(area.position.x + 3.0, area.end.y - 3.0), "%d" % roundi(span.x),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE, LABEL_COLOR)
-	draw_string(font, Vector2(area.position.x + 3.0, area.position.y + LABEL_FONT_SIZE), "%d" % roundi(span.y),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE, LABEL_COLOR)
+	var mid_y := area.get_center().y
+	draw_line(Vector2(area.position.x, mid_y), Vector2(area.end.x, mid_y), GRID_COLOR, 1.0)
 	for line in curve_points(samples, now_s, span.x, span.y, area):
 		if line.size() == 1:
 			draw_circle(line[0], 1.5, LINE_COLOR)
 		else:
-			draw_polyline(line, LINE_COLOR, 2.0, true)
+			draw_polyline(line, OUTLINE_COLOR, 5.0, true)
+			draw_polyline(line, LINE_COLOR, 2.5, true)
 	if not samples.is_empty() and now_s - samples[-1].x <= GAP_S:
 		var last := samples[-1]
 		var dot := Color.WHITE if zones == null else HeartRateZones.color_for(zones.zone_for(last.y))
-		draw_circle(point(last.x, last.y, now_s, span.x, span.y, area), 4.0, dot)
+		var at := point(last.x, last.y, now_s, span.x, span.y, area)
+		draw_circle(at, 6.0, OUTLINE_COLOR)
+		draw_circle(at, 4.5, dot)
+	# Labels on top of the curve: scale on the left, zone names on the right
+	_label(font, Vector2(area.position.x + 4.0, area.position.y + LABEL_FONT_SIZE), "%d" % roundi(span.y))
+	_label(font, Vector2(area.position.x + 4.0, mid_y + LABEL_FONT_SIZE * 0.35), "%d" % roundi((span.x + span.y) * 0.5))
+	_label(font, Vector2(area.position.x + 4.0, area.end.y - 4.0), "%d" % roundi(span.x))
+	for band in bands:
+		var rect: Rect2 = band["rect"]
+		if rect.size.y >= LABEL_FONT_SIZE:
+			_label(font, Vector2(area.end.x - 24.0, rect.get_center().y + LABEL_FONT_SIZE * 0.35), "Z%d" % band["zone"])
+
+
+func _label(font: Font, at: Vector2, text: String) -> void:
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE, 4, OUTLINE_COLOR)
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_FONT_SIZE, LABEL_COLOR)

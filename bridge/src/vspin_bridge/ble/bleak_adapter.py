@@ -97,6 +97,7 @@ class _BleakConnection:
         self.address = address
         self._client = client
         self._io_timeout_s = io_timeout_s
+        self._disconnecting = asyncio.Lock()
 
     @property
     def service_uuids(self) -> frozenset[str]:
@@ -136,7 +137,9 @@ class _BleakConnection:
             raise BleError(f"{self.address}: {char} nicht abonnierbar: {error}") from error
 
     async def disconnect(self) -> None:
+        # One at a time: bleak's WinRT disconnect raises TypeError when two calls overlap.
         try:
-            await self._client.disconnect()
+            async with self._disconnecting:
+                await self._client.disconnect()
         except _BLE_FAILURES as error:
             raise BleError(f"{self.address}: Trennen gescheitert: {error}") from error
