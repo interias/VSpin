@@ -53,7 +53,7 @@
 ##
 ## Unterbrochene Fahrt (RideResume): Rundfahrt und Training stehen während der Fahrt alle RESUME_SAVE_S Sekunden, bei
 ## jedem Zustandswechsel und beim Schließen auf der Platte. Beim nächsten Start fragt `scenes/resume_dialog.gd`, ob sie
-## weitergeht; fortgesetzt beginnt sie pausiert. Dieselbe `ride_id` ersetzt ihren Fahrteintrag. Fortgesetzt mit
+## weitergeht (ohne Frage nur nach einem gewollten Neustart, `src/dev_restart.gd`); fortgesetzt beginnt sie pausiert. Dieselbe `ride_id` ersetzt ihren Fahrteintrag. Fortgesetzt mit
 ## `--live-look` oder nach geänderter Strecke/Logik ist sie eine Entwickler-Fahrt (`dev_ride`): keine Bestzeit, kein
 ## Ghost, kein Garmin-Upload. Wurde die Bridge dazwischen neu gestartet, beginnt ihre Zeit wieder bei 0: Die Spur für die
 ## FIT-Datei fängt dann unter `<ride_id>-2` neu an und enthält nur die Zeit seit dem Neustart. Arcade wird nicht behalten.
@@ -602,8 +602,12 @@ func _ready() -> void:
 	hud.connections_requested.connect(open_devices)
 	hud.mini_window_requested.connect(_toggle_mini_window)
 	BackgroundTicker.install()
+	var restarted := DevRestart.restarted() if live_look != null else {}
 	bridge_launcher = BridgeLauncher.new(config, BridgeLauncher.game_dir())
-	bridge_launcher.begin()
+	if restarted.get("own_bridge", false):
+		bridge_launcher.adopt()
+	else:
+		bridge_launcher.begin()
 	model = RideModel.new(config, start_distance_m)
 	ride_trace = RideTrace.new()
 	ride_id = ride_trace.ride_id
@@ -614,9 +618,12 @@ func _ready() -> void:
 	_update_camera(0.0, true)
 	if start_in_menu:
 		_enter_menu()
-		if connections_needed():
-			open_devices()  # erster Start mit Trainer: erst einrichten
-		_offer_resume()
+		if restarted.get("ride", false) and not kept_ride_id().is_empty():
+			_on_resume_chosen()  # restarted on purpose (DevRestart): no question
+		else:
+			if connections_needed():
+				open_devices()  # erster Start mit Trainer: erst einrichten
+			_offer_resume()
 	else:
 		start_menu.close()
 		settings_menu.set_ride_active(true)
@@ -1441,6 +1448,7 @@ static func _ghost_from(values: Dictionary) -> Ghost:
 ## Continues a kept ride (RideResume.read) where it stopped, paused until the rider presses P.
 func resume_ride(kept: Dictionary) -> void:
 	start_ride(kept["mode"], kept["laps"], "", kept["training"], kept["direction"])
+	RideResume.write(_resume_path, kept.duplicate())  # start_ride removed it: an error below must not lose the ride
 	ride_id = kept["ride_id"]
 	ride_started = kept["started"]
 	dev_ride = kept["dev"] or live_look != null or kept["fingerprint"] != RideResume.fingerprint(config, track)
@@ -1493,16 +1501,36 @@ func _resume_laps(kept: Dictionary) -> void:
 			lap_timing._finish_m = lap_timing._next_line_m + maxi(laps - lap_timing.lap_times.size() - 1, 0) * length
 		lap_timing._ghost = null
 		lap_timing.segments._distance_m = model.distance_m
+		hud.celebrate("Strecke jetzt %.2f km (vorher %.2f): gleiche Kilometer, andere Stelle, laufende Runde neu"
+				% [length / 1000.0, float(kept["lap_length_m"]) / 1000.0])
 	else:
 		for key in ["_ghost", "best_ghost", "last_ghost"]:
 			lap_timing.set(key, _ghost_from(lap[key]))
 			lap.erase(key)
 		RideResume.restore(lap_timing, lap)
 		RideResume.restore(lap_timing.segments, kept["segments"])
+		var active: Dictionary = lap_timing.segments._active
+		if not active.is_empty() and active["index"] >= lap_timing.segments.segments.size():
+			lap_timing.segments._active = {}  # the route lost that segment
 	finish_distance_m = lap_timing.finish_m()
 
 
-## On start: ask about a kept ride. It never goes on by itself.
+## `ride_id` of the ride kept on disk ("" = none).
+func kept_ride_id() -> String:
+	return RideResume.read(_resume_path).get("ride_id", "")
+
+
+## DevRestart started the new game `successor_pid`: quit like „Beenden“, but leave the bridge and the kept ride to it.
+func quit_for_restart(successor_pid: int) -> void:
+	_end_companion_ride()
+	_save_ride()
+	bridge_launcher.release(successor_pid)
+	quit_requested.emit()
+	if quit_on_request:
+		get_tree().quit()
+
+
+## On start: ask about a kept ride. It does not go on by itself (except after DevRestart).
 func _offer_resume() -> void:
 	var kept := RideResume.read(_resume_path)
 	if kept.is_empty():
@@ -2061,8 +2089,8 @@ func _report_interval() -> void:
 		return
 	_interval_index = training.phase_index()
 	var phase := training.phase()
-	companion_event("interval_start", {"target_cadence": (float(phase["cadence_min"]) + float(phase["cadence_max"])) / 2.0,
-			"duration_s": float(phase["duration_s"])})
+	companion_event("interval_start", {"target_cadence": _number_or_null(
+			(float(phase["cadence_min"]) + float(phase["cadence_max"])) / 2.0, 0.1), "duration_s": float(phase["duration_s"])})
 
 
 ## Runden und Segmente dieses Fahrschritts an den Begleiter: `lap` je Runde, dazu Medaille und Bestzeit (nur dort, wo sie

@@ -7,6 +7,7 @@
 ##                  "season": Season.PHASES | "real"}
 ##   world         {"seed": ganze Zahl ab 0, "vegetation": 0–2, "hills": 0–3, "rebuild": ganze Zahl} – baut die
 ##                 Landschaft während der Fahrt neu (DevWorldRebuild, IslandWorld.LANDSCAPE). Nur die Insel-Strecke.
+##   restart       ganze Zahl ab 0 – eine neue Zahl startet das Spiel neu und setzt die Fahrt fort (DevRestart)
 ##   sound_volume  0–1
 ##   wind_volume   0–1
 ## Es gilt immer „Einstellungen des Spielers + Datei“: ein gelöschter Schlüssel kehrt zum Spielerwert zurück. Die
@@ -21,7 +22,7 @@ extends Node
 const FLAG := "--live-look"
 const DEFAULT_PATH := "res://dev/live_look.json"
 const POLL_S := 0.5
-const KEYS := ["nature_tint", "sky", "world", "sound_volume", "wind_volume"]
+const KEYS := ["nature_tint", "sky", "world", "restart", "sound_volume", "wind_volume"]
 const WORLD_RANGES := {"seed": [0.0, 1000000.0], "vegetation": [0.0, 2.0], "hills": [0.0, 3.0], "rebuild": [0.0, 1000000.0]}
 const SKY_KEYS := ["time", "weather", "season"]
 
@@ -33,6 +34,9 @@ var _look: Dictionary = {}
 var _since_poll := INF
 var _warning: Label
 var rebuild: DevWorldRebuild
+var restarter: DevRestart
+## `restart` of the first valid read (-1 = none): only a change from it restarts, so the new game does not loop.
+var _restart_seen = null
 
 
 ## Läuft das Werkzeug? Die Parameter sind für Tests injizierbar.
@@ -58,6 +62,10 @@ func setup(main_scene: Node3D, file_path: String = DEFAULT_PATH) -> void:
 	rebuild = DevWorldRebuild.new()
 	rebuild.main = main_scene
 	add_child(rebuild)
+	restarter = DevRestart.new()
+	restarter.main = main_scene
+	restarter.report = _warn
+	add_child(restarter)
 	print("Live-Look aktiv: ", ProjectSettings.globalize_path(path))
 
 
@@ -84,6 +92,8 @@ func _process(delta: float) -> void:
 ## Datei lesen und bei geändertem Inhalt anwenden; ohne Datei bleibt alles, wie es ist.
 func poll() -> void:
 	if not FileAccess.file_exists(path):
+		if _restart_seen == null:
+			_restart_seen = -1
 		return
 	var text := FileAccess.get_file_as_string(path)
 	if FileAccess.get_open_error() != OK or (text == _text and not text.is_empty()):
@@ -99,6 +109,12 @@ func poll() -> void:
 		return
 	_warning.visible = false
 	_apply(json.data)
+	var restart := int(json.data.get("restart", -1))
+	if _restart_seen == null:
+		_restart_seen = restart
+	elif restart >= 0 and restart != _restart_seen:
+		_restart_seen = restart
+		restarter.request()
 
 
 ## Fehler im gelesenen Stand ("" = gültig): erst alles prüfen, dann anwenden.
@@ -111,6 +127,8 @@ static func check(data: Variant) -> String:
 	for key in ["sound_volume", "wind_volume"]:
 		if data.has(key) and not _in_range(data[key], 0.0, 1.0):
 			return "%s: Zahl von 0 bis 1" % key
+	if data.has("restart") and not _in_range(data["restart"], 0.0, 1000000.0):
+		return "restart: Zahl von 0 bis 1000000"
 	var world: Variant = data.get("world", {})
 	if not world is Dictionary:
 		return "world: Objekt"
