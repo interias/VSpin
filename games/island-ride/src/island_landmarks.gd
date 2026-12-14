@@ -56,28 +56,25 @@ func _init(owner: IslandWorld) -> void:
 
 
 func build() -> void:
+	for step in build_steps():
+		step.call()
+
+
+## Bauschritte in Reihenfolge: einzeln aufrufbar, damit der Live-Umbau (DevWorldRebuild) nicht stockt.
+func build_steps() -> Array[Callable]:
 	var landmarks := Node3D.new()
 	landmarks.name = "Landmarks"
-	world.add_child(landmarks)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1507
-	_lighthouse(landmarks, rng)
-	_cala(landmarks, rng)
-	_talaia(landmarks, rng)
-	_hermitage(landmarks)
-	_castle(landmarks, rng)
-	_aqueduct(landmarks)
-	_windmills(landmarks, rng)
 	var details := Node3D.new()
 	details.name = "Details"
-	world.add_child(details)
 	var detail_rng := RandomNumberGenerator.new()
 	detail_rng.seed = 1508
-	_kilometre_stones(details)
-	_kilometre_stones(details, Track.DIRECTION_CCW)
-	_plants_and_animals(details, detail_rng)
-	_cove_boats(details, detail_rng)
-	_bus_stop(details)
+	return [world.add_child.bind(landmarks), _lighthouse.bind(landmarks, rng), _cala.bind(landmarks, rng),
+			_talaia.bind(landmarks, rng), _hermitage.bind(landmarks), _castle.bind(landmarks, rng),
+			_aqueduct.bind(landmarks), _windmills.bind(landmarks, rng), world.add_child.bind(details),
+			_kilometre_stones.bind(details), _kilometre_stones.bind(details, Track.DIRECTION_CCW),
+			_plants_and_animals.bind(details, detail_rng), _cove_boats.bind(details, detail_rng), _bus_stop.bind(details)]
 
 
 ## Horizontaler Abstand von `p` zur Straßenmitte (m), INF weiter als zwei Eimer.

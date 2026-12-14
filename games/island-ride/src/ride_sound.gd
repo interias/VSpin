@@ -125,20 +125,38 @@ func setup(main_scene: Node3D) -> void:
 		player.bus = BUS
 		add_child(player)
 		players[id] = player
-	if world != null:
-		for centre in gull_places(world.motion):
-			var gull := _player_3d(self, "Moewen%d" % (gull_players.size() + 1), 2)
-			gull.position = centre
-			gull_players.append(gull)
-			_gull_wait.append(_rng.randf_range(0.5, GULL_PAUSE_S.y))
-		for herd in world.fauna.bell_herds:
-			sheep_players.append(_player_3d(herd["node"], "Schafglocke", 2))
-			_sheep_wait.append(_rng.randf_range(0.0, SHEEP_PAUSE_S.y))
-		var belfry := world.get_node_or_null("Props/bergdorf/Kirche/Glockenstuhl")
-		if belfry != null:
-			church_player = _player_3d(belfry, "Dorfglocke", 3)
+	_add_world_players()
 	watch_ui(main)
 	get_tree().node_added.connect(_on_node_added)
+
+
+## Die Welt wurde neu gebaut (DevWorldRebuild): Möwen, Schafe und Glocke an die neuen Orte hängen.
+func set_world(next: IslandWorld) -> void:
+	for player in gull_players:
+		player.free()
+	gull_players.clear()
+	_gull_wait.clear()
+	sheep_players.clear()  # gehören den Herden und gehen mit der alten Welt
+	_sheep_wait.clear()
+	church_player = null
+	world = next
+	_add_world_players()
+
+
+func _add_world_players() -> void:
+	if world == null:
+		return
+	for centre in gull_places(world.motion):
+		var gull := _player_3d(self, "Moewen%d" % (gull_players.size() + 1), 2)
+		gull.position = centre
+		gull_players.append(gull)
+		_gull_wait.append(_rng.randf_range(0.5, GULL_PAUSE_S.y))
+	for herd in world.fauna.bell_herds:
+		sheep_players.append(_player_3d(herd["node"], "Schafglocke", 2))
+		_sheep_wait.append(_rng.randf_range(0.0, SHEEP_PAUSE_S.y))
+	var belfry := world.get_node_or_null("Props/bergdorf/Kirche/Glockenstuhl")
+	if belfry != null:
+		church_player = _player_3d(belfry, "Dorfglocke", 3)
 
 
 func _process(delta: float) -> void:

@@ -265,6 +265,11 @@ func setup(track: Track, world: IslandWorld = null) -> void:
 	_minimap.setup(track, world)
 
 
+## Neu gebaute Welt: nur das Inselbild der Minikarte hängt an ihr.
+func set_world(track: Track, world: IslandWorld) -> void:
+	_minimap.setup(track, world)
+
+
 ## Fahrwerte: Kadenz (rpm), Tempo (km/h), Strecke (m), Zeit und Steigung als fertiger Anzeigetext, Steigung als
 ## Anteil (für Symbol und Farbe), Abschnitt ("" = ausblenden), Leistung als Anzeigetext ("" = ausblenden).
 func show_ride(cadence_rpm: float, speed_kmh: float, distance_m: float, time_text: String, grade: float,

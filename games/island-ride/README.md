@@ -1663,7 +1663,7 @@ Nur per Test belegt, nicht im Fenster gesichtet (`tests/test_ride_save_dialog.gd
 
 ## Live-Look (Entwicklerwerkzeug)
 
-Farbton, Himmel und Lautstärken ändern, während die Fahrt läuft. Nur im Debug-Build aus dem Projektordner (nativ, nicht
+Farbton, Himmel, Landschaft und Lautstärken ändern, während die Fahrt läuft. Nur im Debug-Build aus dem Projektordner (nativ, nicht
 Docker, nie Web oder Release) und nur mit dem Schalter `--live-look` hinter `--`:
 
 ```
@@ -1676,6 +1676,7 @@ Danach `games/island-ride/dev/live_look.json` anlegen und speichern (git-ignorie
 {
   "nature_tint": {"grass": [1.4, 1.1, 0.8], "leafsGreen": [1.0, 1.0, 0.9]},
   "sky": {"time": 19.5, "weather": "light_clouds", "season": "autumn"},
+  "world": {"seed": 5, "vegetation": 1.5, "hills": 1.3},
   "sound_volume": 0.5,
   "wind_volume": 0.2
 }
@@ -1687,11 +1688,28 @@ Danach `games/island-ride/dev/live_look.json` anlegen und speichern (git-ignorie
 | `sky.time` | Stunde 0–24, `realtime` oder `timelapse` |
 | `sky.weather` | `clear`, `light_clouds`, `overcast`, `rain` oder `changing` |
 | `sky.season` | `almond`, `spring`, `summer`, `autumn`, `winter` oder `real` |
+| `world.seed` | 0–1000000: verteilt Deko und Bepflanzung neu; 0 = die Insel wie ausgeliefert |
+| `world.vegetation` | 0–2: Dichte von Gras, Sträuchern, Feldern (Standard 1) |
+| `world.hills` | 0–3: Höhe der Berge abseits der Straße (Standard 1); Straße und Steigungen bleiben |
+| `world.rebuild` | ganze Zahl: eine neue Zahl baut die Landschaft mit denselben Werten noch einmal |
 | `sound_volume`, `wind_volume` | 0–1 |
 
 Die Datei wird alle 0,5 s gelesen. Es gilt „Einstellungen des Spielers + Datei“: ein gelöschter Schlüssel kehrt zum
 Spielerwert zurück, gespeichert wird nichts davon. Eine ungültige Datei zeigt eine Warnung im HUD, der letzte gültige
 Stand bleibt. Solange `sky` überschrieben ist, gibt es keine Erfolge für Wetter, Tageszeit und Jahreszeit.
+
+### Landschaft neu bauen (`world`)
+
+Die neue Landschaft entsteht unsichtbar neben der alten (ein Schritt je Bild, Gelände und Bepflanzung im
+Hintergrund-Thread) und wird in einem Bild umgeschaltet; das dauert etwa 4–6 s. Zeit, Strecke, Position, Werte,
+Trainingsphase, Bus-Verbindung und ERG-Zielleistung laufen unverändert weiter. Eine Fahrt, in der umgebaut wurde, ist
+eine **Entwickler-Fahrt** (keine Bestzeit, kein Ghost, kein Garmin-Upload). Längstes Bild beim Umbau: rund 90 ms
+(RTX 4070, 1920 × 1080; sonst rund 20 ms); jeder Umbau meldet Dauer und längstes Bild in der Konsole. Nur auf der
+Insel-Strecke.
+
+**Ohne Neustart nicht änderbar:** Skripte (auch die Konstanten darin, z. B. Baumarten oder Farben), Szenen, Shader,
+Modelle und Texturen, die Strecke selbst und die Fahrtlogik. Dafür das Spiel neu starten und die **Unterbrochene
+Fahrt** fortsetzen.
 
 ## Konfiguration
 

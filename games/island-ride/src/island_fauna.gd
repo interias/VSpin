@@ -165,8 +165,25 @@ var _fincas: Array[Vector3] = []
 
 
 func setup(owner: IslandWorld) -> void:
+	for step in setup_steps(owner):
+		step.call()
+
+
+## `setup()` in einzeln aufrufbaren Schritten (Live-Umbau, DevWorldRebuild).
+func setup_steps(owner: IslandWorld) -> Array[Callable]:
 	world = owner
 	name = "Fauna"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1531
+	var wild := RandomNumberGenerator.new()
+	wild.seed = 1541
+	var lite := world.compatibility
+	return [_prepare, _add_herds.bind(rng), _add_crossings.bind(rng), _add_donkeys.bind(rng), _add_cats.bind(rng),
+			_add_dolphins.bind(wild), _add_fish.bind(wild, lite), _add_vultures.bind(wild),
+			_add_butterflies.bind(wild, lite), _add_lizards.bind(wild, lite), apply.bind(0.0)]
+
+
+func _prepare() -> void:
 	_material = StandardMaterial3D.new()
 	_material.vertex_color_use_as_albedo = true
 	_material.vertex_color_is_srgb = true
@@ -176,21 +193,6 @@ func setup(owner: IslandWorld) -> void:
 	for offset in FINCAS_M:
 		var finca_m: float = descent.x + offset
 		_fincas.append(world._beside_road(finca_m, -world._valley_side(finca_m) * 27.0))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1531
-	_add_herds(rng)
-	_add_crossings(rng)
-	_add_donkeys(rng)
-	_add_cats(rng)
-	var wild := RandomNumberGenerator.new()
-	wild.seed = 1541
-	var lite := world.compatibility
-	_add_dolphins(wild)
-	_add_fish(wild, lite)
-	_add_vultures(wild)
-	_add_butterflies(wild, lite)
-	_add_lizards(wild, lite)
-	apply(0.0)
 
 
 func _process(delta: float) -> void:

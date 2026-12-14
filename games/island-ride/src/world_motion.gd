@@ -78,14 +78,25 @@ var _cloud_shift := Vector3.ZERO
 static var _wind_materials: Array[ShaderMaterial] = []
 
 static var _shore_texture: ImageTexture = null
+static var _shore_for: IslandTerrain = null
 
 
 ## Sucht die bewegten Teile in `owner` und baut Segler, Vögel, Wolken und Brunnen.
 func setup(owner: IslandWorld) -> void:
+	for step in setup_steps(owner):
+		step.call()
+
+
+## `setup()` in einzeln aufrufbaren Schritten (Live-Umbau, DevWorldRebuild).
+func setup_steps(owner: IslandWorld) -> Array[Callable]:
 	world = owner
 	name = "Motion"
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1509
+	return [_setup_scenery.bind(rng), _setup_birds.bind(rng), _add_clouds.bind(rng), _setup_water_and_plants]
+
+
+func _setup_scenery(rng: RandomNumberGenerator) -> void:
 	for mill in world.get_node("Landmarks/windmuehlen").get_children():
 		var blades: Node3D = mill.get_node("Fluegel")
 		mills.append({"node": blades, "phase": blades.rotation.z, "speed": rng.randf_range(MILL_SPEED.x, MILL_SPEED.y)})
@@ -98,6 +109,9 @@ func setup(owner: IslandWorld) -> void:
 						"scale": 1.6 if node.name.begins_with("Buoy") else 1.0})
 	_add_sailer("Segler1", "boat-sail-a", Vector3(-1030.0, -0.45, 480.0), Vector3(0.12, 0.0, 1.0), Vector2(60.0, 380.0), rng)
 	_add_sailer("Segler2", "boat-sail-b", Vector3(230.0, -0.45, 1650.0), Vector3(1.0, 0.0, 0.0), Vector2(230.0, 70.0), rng)
+
+
+func _setup_birds(rng: RandomNumberGenerator) -> void:
 	var flock := Node3D.new()
 	flock.name = "Voegel"
 	add_child(flock)
@@ -107,7 +121,9 @@ func setup(owner: IslandWorld) -> void:
 	_add_flock(flock, "MoeweKueste", Vector3(-800.0, 48.0, 860.0), 6, Vector2(25.0, 50.0), false, rng)
 	_add_flock(flock, "Greif", Vector3(-480.0, 240.0, -400.0), 1, Vector2(80.0, 80.0), true, rng)
 	_add_flock(flock, "GreifBurg", world.get_node("Landmarks/burg").position + Vector3(0.0, 70.0, 0.0), 1, Vector2(55.0, 55.0), true, rng)
-	_add_clouds(rng)
+
+
+func _setup_water_and_plants() -> void:
 	_add_fountain()
 	sea = world.get_node("Sea").material_override as ShaderMaterial
 	for key in ["Agaven", "AgavenBluete"]:
@@ -184,7 +200,8 @@ static func sway(mesh: Mesh, path: String) -> void:
 
 ## Meeresmaterial (siehe `sea.gdshader`) mit der Höhenkarte von `terrain` für Flachwasser und Brandung.
 static func sea_material(terrain: IslandTerrain) -> ShaderMaterial:
-	if _shore_texture == null:
+	if _shore_texture == null or _shore_for != terrain:
+		_shore_for = terrain
 		var columns := (terrain.columns - 1) / SHORE_STEP + 1
 		var rows := (terrain.rows - 1) / SHORE_STEP + 1
 		var data := PackedByteArray()
