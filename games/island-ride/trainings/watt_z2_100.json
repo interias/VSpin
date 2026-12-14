@@ -1,0 +1,9 @@
+{
+	"name": "Z2 100 W (ERG)",
+	"description": "5 min einrollen, 60 min konstant 100 W, 5 min ausrollen",
+	"phases": [
+		{"name": "Einrollen", "kind": "warmup", "duration_s": 300, "power_w": 82},
+		{"name": "Grundlage Z2", "kind": "work", "duration_s": 3600, "power_w": 100},
+		{"name": "Ausrollen", "kind": "cooldown", "duration_s": 300, "power_w": 82}
+	]
+}

@@ -176,6 +176,8 @@ const STATE_SAVING := "saving"
 const STATE_MENU := "menu"
 
 ## Tastenbelegung: Aktion → Tasten (physische Tastenposition, unabhängig vom Layout).
+var mini_window := MiniWindow.new()
+
 const KEY_BINDINGS := {
 	"ride_pause": [KEY_P],
 	"companion_ptt": [KEY_SPACE],
@@ -184,6 +186,7 @@ const KEY_BINDINGS := {
 	"ride_fullscreen": [KEY_F11],
 	"ride_menu": [KEY_ENTER, KEY_KP_ENTER],
 	"ride_camera": [KEY_C],
+	"ride_mini_window": [KEY_M],  # schwebendes Mini-Fenster (nur Web)
 	"ride_devices": [KEY_V],  # Verbindungsfenster (Spec #75); die Leertaste bleibt frei für den Begleiter (#76)
 	"ride_shift_up": [KEY_UP, KEY_KP_ADD],  # virtuelle Gänge (Spec #75): schwerer …
 	"ride_shift_down": [KEY_DOWN, KEY_KP_SUBTRACT],  # … und leichter
@@ -562,6 +565,8 @@ func _ready() -> void:
 	bus.set_devices(BusClient.KIND_TRAINER, trainer_device.bridge_list())  # Background Pairing: ebenso
 	bus.set_devices(BusClient.KIND_CONTROLLER, controller_device.bridge_list())
 	hud.connections_requested.connect(open_devices)
+	hud.mini_window_requested.connect(_toggle_mini_window)
+	BackgroundTicker.install()
 	bridge_launcher = BridgeLauncher.new(config, BridgeLauncher.game_dir())
 	bridge_launcher.begin()
 	model = RideModel.new(config, start_distance_m)
@@ -599,6 +604,7 @@ func _process(delta: float) -> void:
 	_report_target_power()
 	power_average.add(bus.power_w() if not bus.power_estimated() else NAN, delta)
 	_update_view()
+	_update_mini_window(delta)
 	_update_rider(delta)
 	_update_companion_rider(delta)
 	_update_camera(delta)
@@ -1347,6 +1353,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			and not devices_menu.visible:
 		cycle_camera_view()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("ride_mini_window") and state != STATE_MENU and not settings_menu.visible:
+		_toggle_mini_window()
 	elif event.is_action_pressed("ride_devices") and state != STATE_MENU and not settings_menu.visible:
 		if devices_menu.visible:
 			devices_menu.close()
@@ -1672,6 +1680,7 @@ func _ride(delta: float) -> void:
 		model.distance_m = before + moved * training.remaining_total_s() / delta
 		used = training.remaining_total_s()
 	stats.add(used, bus.cadence, model.distance_m - before)
+	stats.add_power(used, bus.power_w())
 	pulse_stats.add(used, bus.heart_rate_bpm if bus.has_heart_rate() else null)
 	if training != null:
 		training.advance(bus.cadence, used, bus.power_w())
@@ -2120,6 +2129,32 @@ func _update_companion_rider(delta: float) -> void:
 	companion_model.set_talk(companion_rider.head_turn_rad(), companion_rider.hand_raise())
 
 
+func _toggle_mini_window() -> void:
+	if MiniWindow.supported():
+		mini_window.toggle()
+
+
+func _update_mini_window(delta: float) -> void:
+	if not OS.has_feature("web"):
+		return
+	var bpm := bus.heart_rate_bpm
+	var zone := RideHud.pulse_zone(bpm, pulse_zones)
+	var values := {
+		"time": format_time(stats.ride_time_s),
+		"distance": "%.2f km" % (stats.distance_m / 1000.0),
+		"power": "" if is_nan(bus.power_w()) else "%d W" % roundi(bus.power_w()),
+		"pulse": "" if not RideHud.pulse_valid(bpm) else RideHud.pulse_text(bpm) + (" Z%d" % zone if zone > 0 else ""),
+		"cadence": "%d rpm" % roundi(bus.cadence),
+		"calories": "" if is_nan(stats.kcal()) else "~%d" % roundi(stats.kcal()),
+	}
+	if training != null and state != STATE_FINISHED:
+		values["phase"] = training.phase()["name"]
+		values["phase_left"] = format_time(ceilf(training.remaining_s()))
+		values["total_left"] = format_time(ceilf(training.remaining_total_s()))
+		values["target"] = Training.target_text(training.phase())
+	mini_window.show_values(values, delta)
+
+
 ## Trainingszeile, Zonenbalken und Ansage im HUD (ausgeblendet ohne Training und im Ergebnis).
 func _show_training() -> void:
 	if training == null or state == STATE_FINISHED:
@@ -2201,6 +2236,7 @@ func _update_view() -> void:
 	_pulse_shown = (bus.heart_rate_state != BusClient.HEART_RATE_OFF or bus.has_heart_rate()
 			or (_pulse_shown and not bus.bus_connected))
 	hud.show_pulse(bus.heart_rate_bpm, pulse_zones, _pulse_shown, stats.ride_time_s)
+	hud.show_calories(stats.kcal())
 	hud.show_lap(model.distance_m, lap_timing.lap_start_m(), lap_timing.lap_end_m(), track.wrap_distance(model.distance_m))
 	hud.show_lap_count(lap_timing.lap_number(), laps, format_time(lap_timing.lap_time_s))
 	if ghost != null:

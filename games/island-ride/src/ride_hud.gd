@@ -50,6 +50,8 @@ extends CanvasLayer
 signal celebration_shown(text: String)
 ## Knopf „Verbindungen“ geklickt (Spec #75): die Hauptszene öffnet das Verbindungsfenster.
 signal connections_requested
+## Button „Mini-Fenster“ clicked (web only, see MiniWindow).
+signal mini_window_requested
 
 ## Ab diesem Betrag gilt die Steigung als bergauf/bergab, ab GRADE_STEEP als steil.
 const GRADE_FLAT := 0.005
@@ -94,6 +96,11 @@ const MAIN_SEPARATION_COMPACT_PX := 12
 const GAUGE_PX := 150.0
 const GAUGE_COMPACT_PX := 120.0
 const CADENCE_COMPACT_FONT_PX := 44
+## Reserved widths (px) in the full layout, so the value panel never resizes when digits change. The compact bar has no
+## room for them.
+const TIME_WIDTH_PX := 128.0
+const POWER_WIDTH_PX := 128.0
+const POWER_AVERAGE_WIDTH_PX := 108.0
 ## Zahlen-Popup (#49): Dauer (s), Weg nach oben (px), Schriftgröße, Lage (Anteil der Fensterhöhe), Abstand gestapelter
 ## Popups (px) und Standardfarbe (Punkte, gold).
 const POPUP_S := 1.8
@@ -105,6 +112,7 @@ const COLOR_POPUP := Color(1.0, 0.86, 0.35)
 ## Knopf zum Verbindungsfenster (Spec #75): Text und Schriftgröße – klein, damit die Rundenzeile in 1152 px passt.
 const CONNECTIONS_TEXT := "Verbindungen (V)"
 const CONNECTIONS_FONT_PX := 16
+const MINI_WINDOW_TEXT := "Mini-Fenster (M)"
 
 @onready var _top: Control = %Top
 @onready var _stats: Control = %Stats
@@ -122,6 +130,8 @@ const CONNECTIONS_FONT_PX := 16
 @onready var _segment: Label = %Segment
 @onready var _power: Control = %Power
 @onready var _gear: Label = %Gear
+@onready var _calories: Control = %Calories
+@onready var _calories_value: Label = %CaloriesValue
 @onready var _pulse: Control = %Pulse
 @onready var _pulse_value: Label = %PulseValue
 @onready var _pulse_unit: Label = %Unit
@@ -207,6 +217,15 @@ func _ready() -> void:
 	connections_button.add_theme_font_size_override("font_size", CONNECTIONS_FONT_PX)
 	connections_button.pressed.connect(connections_requested.emit)
 	_lap_caption.get_parent().add_child(connections_button)
+	if MiniWindow.supported():
+		var mini := Button.new()
+		mini.name = "MiniWindow"
+		mini.text = MINI_WINDOW_TEXT
+		mini.focus_mode = Control.FOCUS_NONE
+		mini.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mini.add_theme_font_size_override("font_size", CONNECTIONS_FONT_PX)
+		mini.pressed.connect(mini_window_requested.emit)
+		_lap_caption.get_parent().add_child(mini)
 	_build_companion()
 	_place_overlays()
 
@@ -269,6 +288,13 @@ func show_ride(cadence_rpm: float, speed_kmh: float, distance_m: float, time_tex
 	var power := power_text.split(" · ", true, 1)
 	_power_value.text = power[0]
 	_power_average.text = "· " + power[1] if power.size() > 1 else ""
+
+
+## Estimated calories; NAN = no power source, hidden. The compact bar has no room for them.
+func show_calories(kcal: float) -> void:
+	_calories.visible = not is_nan(kcal) and not compact
+	if _calories.visible:
+		_calories_value.text = "~%d" % roundi(kcal)
 
 
 ## Virtueller Gang (Spec #75) als Anzeigetext („12/24“); "" = ausblenden (Trainer nicht steuerbar).
@@ -610,7 +636,7 @@ static func grade_direction(grade: float) -> int:
 ## in Arcade "Herausforderung: Zone halten", "Ziel: 80–100 rpm", "Noch: 0:12", "Punkte: 100", "Fortschritt: 60 %".
 func readout() -> String:
 	var lines := []
-	for field in [%Cadence, %Speed, %Distance, %Time, %LapTime, %Grade, _section, _power, _ghost]:
+	for field in [%Cadence, %Speed, %Distance, %Time, %LapTime, %Grade, _section, _power, _calories, _ghost]:
 		if not field.is_visible_in_tree():
 			continue
 		var caption: Label = field.get_node("Caption")
@@ -694,6 +720,11 @@ func _set_compact(on: bool) -> void:
 	_grid.get_parent().add_theme_constant_override("separation", MAIN_SEPARATION_COMPACT_PX if on else MAIN_SEPARATION_PX)
 	_update_pulse_unit()
 	_section.get_node("Caption").visible = not on
+	if on:
+		_calories.visible = false
+	for field: Array in [[_time_value, TIME_WIDTH_PX], [_lap_time_value, TIME_WIDTH_PX],
+			[_power_value, POWER_WIDTH_PX], [_power_average, POWER_AVERAGE_WIDTH_PX]]:
+		(field[0] as Control).custom_minimum_size.x = 0.0 if on else field[1]
 	_gauge.custom_minimum_size = Vector2.ONE * (GAUGE_COMPACT_PX if on else GAUGE_PX)
 	if on:
 		_cadence_value.add_theme_font_size_override("font_size", CADENCE_COMPACT_FONT_PX)

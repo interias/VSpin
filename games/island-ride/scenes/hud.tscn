@@ -277,6 +277,7 @@ layout_mode = 2
 
 [node name="TimeValue" type="Label" parent="Layout/Rows/Top/Stats/Box/Main/Grid/Time/Line"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(128, 0)
 layout_mode = 2
 theme_type_variation = &"HudValue"
 text = "0:00"
@@ -296,6 +297,7 @@ layout_mode = 2
 
 [node name="LapTimeValue" type="Label" parent="Layout/Rows/Top/Stats/Box/Main/Grid/LapTime/Line"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(128, 0)
 layout_mode = 2
 theme_type_variation = &"HudValue"
 text = "0:00"
@@ -353,18 +355,49 @@ layout_mode = 2
 
 [node name="PowerValue" type="Label" parent="Layout/Rows/Top/Stats/Box/Main/Grid/Power/Line"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(128, 0)
 layout_mode = 2
 theme_type_variation = &"HudValue"
 
 [node name="Unit" type="Label" parent="Layout/Rows/Top/Stats/Box/Main/Grid/Power/Line"]
+custom_minimum_size = Vector2(108, 0)
 layout_mode = 2
 size_flags_vertical = 8
 theme_type_variation = &"HudUnit"
 
+[node name="Calories" type="VBoxContainer" parent="Layout/Rows/Top/Stats/Box/Main/Grid"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = -4
+
+[node name="Caption" type="Label" parent="Layout/Rows/Top/Stats/Box/Main/Grid/Calories"]
+layout_mode = 2
+theme_type_variation = &"HudCaption"
+text = "Kalorien"
+
+[node name="Line" type="HBoxContainer" parent="Layout/Rows/Top/Stats/Box/Main/Grid/Calories"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="CaloriesValue" type="Label" parent="Layout/Rows/Top/Stats/Box/Main/Grid/Calories/Line"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 0)
+layout_mode = 2
+theme_type_variation = &"HudValue"
+text = "~0"
+horizontal_alignment = 2
+
+[node name="Unit" type="Label" parent="Layout/Rows/Top/Stats/Box/Main/Grid/Calories/Line"]
+layout_mode = 2
+size_flags_vertical = 8
+theme_type_variation = &"HudUnit"
+text = "kcal"
+
 [node name="PulseGraph" type="Control" parent="Layout/Rows/Top/Stats/Box"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 104)
 layout_mode = 2
 mouse_filter = 2
 script = ExtResource("7_pulse")

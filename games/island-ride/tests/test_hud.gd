@@ -449,3 +449,31 @@ func test_zone_bar_fits_under_the_training_line() -> void:
 		hud.hide_zone()
 		await wait_process_frames(1)
 		assert_false(hud.readout().contains("Zone:"), "%s: ausgeblendet" % size)
+
+
+func test_value_panel_keeps_its_size_when_digits_change() -> void:
+	var hud := await _layout_in(Vector2i(1920, 1080))
+	var stats: Control = hud.get_node("%Stats")
+	hud.show_ride(80.0, 9.9, 990.0, "9:59", 0.0, "0.0 %", "", "99 W · Ø3s 99 W")
+	await wait_process_frames(2)
+	var before := stats.size.x
+	hud.show_ride(110.0, 45.5, 12340.0, "1:00:00", -0.12, "-12.0 %", "", "1000 W · Ø3s 1000 W")
+	await wait_process_frames(2)
+	assert_eq(stats.size.x, before)
+
+
+func test_profile_grade_sections_follow_the_heights() -> void:
+	var profile: HudProfile = autofree(HudProfile.new())
+	profile.length_m = 1000.0
+	profile.heights = PackedFloat32Array([0.0, 0.0, 25.0, 50.0, 25.0])
+	var sections := profile.grade_sections()
+	assert_eq(sections.map(func(s): return HudProfile.grade_class(s["grade"])), [1, 4, 0], "flat, steep, downhill")
+	assert_almost_eq(sections[1]["grade"] as float, 0.1, 0.001, "two steps of 10 % joined")
+	assert_eq(sections[-1]["to_m"], 1000.0)
+
+
+func test_calories_are_estimated_from_power() -> void:
+	var stats := RideStats.new()
+	assert_true(is_nan(stats.kcal()), "no power source")
+	stats.add_power(3600.0, 100.0)
+	assert_almost_eq(stats.kcal(), 358.5, 0.5, "1 h at 100 W = 360 kJ of work")

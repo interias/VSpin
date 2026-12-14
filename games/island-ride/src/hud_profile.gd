@@ -1,3 +1,4 @@
+## Steigung: die Fläche ist je Abschnitt von GRADE_STEP_M nach ihrer mittleren Steigung eingefärbt, mit Prozentzahl.
 ## Höhenprofil des Rundkurses im HUD (G5): Höhe über Streckenposition, Abschnittsgrenzen mit Namen, Marker an der
 ## Fahrerposition und der gefahrene Teil hinterlegt.
 ## Das Profil wird nur bei `setup()` und Größenänderung gezeichnet; pro Frame bewegen sich nur Marker und
@@ -19,6 +20,16 @@ const INSET_PX := 4.0
 const MIN_PLOT_PX := 8.0
 const NAME_FONT_SIZE := 13
 const FILL_COLOR := Color(0.95, 0.9, 0.75, 0.2)
+## Length over which the grade is averaged (m), and the colour per grade class (lower bound, colour).
+const GRADE_STEP_M := 250.0
+const GRADE_CLASSES := [
+	[-INF, Color(0.3, 0.62, 1.0, 0.7)],
+	[-0.015, Color(0.55, 0.85, 0.55, 0.55)],
+	[0.015, Color(1.0, 0.85, 0.3, 0.7)],
+	[0.04, Color(1.0, 0.58, 0.2, 0.75)],
+	[0.07, Color(0.95, 0.28, 0.25, 0.8)],
+]
+const GRADE_FONT_SIZE := 14
 const LINE_COLOR := Color(1.0, 1.0, 1.0, 0.9)
 const BOUNDARY_COLOR := Color(1.0, 1.0, 1.0, 0.22)
 const NAME_COLOR := Color(0.84, 0.88, 0.9, 0.95)
@@ -108,6 +119,64 @@ func height_at(d: float) -> float:
 	return lerpf(heights[i], heights[i + 1], f - i)
 
 
+## Index into GRADE_CLASSES for `grade` (rise over distance).
+static func grade_class(grade: float) -> int:
+	var index := 0
+	for i in range(GRADE_CLASSES.size()):
+		if grade >= GRADE_CLASSES[i][0]:
+			index = i
+	return index
+
+
+## Coloured sections [{from_m, to_m, grade}]: mean grade per step of about GRADE_STEP_M, neighbours of the same class
+## joined.
+func grade_sections() -> Array[Dictionary]:
+	var sections: Array[Dictionary] = []
+	if heights.size() < 2 or length_m <= 0.0:
+		return sections
+	var count := maxi(roundi(length_m / GRADE_STEP_M), 1)
+	for i in range(count):
+		var from := length_m * i / count
+		var to := length_m * (i + 1) / count
+		var grade := (height_at(to) - height_at(from)) / (to - from)
+		if not sections.is_empty() and grade_class(sections[-1]["grade"]) == grade_class(grade):
+			var last: Dictionary = sections[-1]
+			last["grade"] = (last["grade"] * (from - last["from_m"]) + grade * (to - from)) / (to - last["from_m"])
+			last["to_m"] = to
+		else:
+			sections.append({"from_m": from, "to_m": to, "grade": grade})
+	return sections
+
+
+func _draw_grades(area: Rect2) -> void:
+	var font := get_theme_default_font()
+	for section in grade_sections():
+		var from: float = section["from_m"]
+		var to: float = section["to_m"]
+		var color: Color = GRADE_CLASSES[grade_class(section["grade"])][1]
+		var top := PackedVector2Array([_point(from, height_at(from))])
+		for i in range(heights.size()):
+			var d := length_m * i / (heights.size() - 1)
+			if d > from and d < to:
+				top.append(_point(d, heights[i]))
+		top.append(_point(to, height_at(to)))
+		# one quad per step: always triangulates, also where the profile touches the bottom
+		for i in range(top.size() - 1):
+			var a := top[i]
+			var b := top[i + 1]
+			if b.x - a.x > 0.01:
+				draw_primitive(PackedVector2Array([a, b, Vector2(b.x, area.end.y), Vector2(a.x, area.end.y)]),
+						PackedColorArray([color, color, color, color]), PackedVector2Array())
+		var text := "%d %%" % roundi(section["grade"] * 100.0)
+		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, GRADE_FONT_SIZE).x
+		var x0 := _point(from, 0.0).x
+		var x1 := _point(to, 0.0).x
+		if width + 4.0 <= x1 - x0:
+			var at := Vector2((x0 + x1 - width) * 0.5, area.end.y - 4.0)
+			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, GRADE_FONT_SIZE, 4, Color(0, 0, 0, 0.8))
+			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, GRADE_FONT_SIZE, Color.WHITE)
+
+
 func _point(d: float, h: float) -> Vector2:
 	return profile_point(d, h, length_m, min_height_m, max_height_m, plot_rect())
 
@@ -123,6 +192,7 @@ func _draw() -> void:
 	if fill.is_empty():
 		return
 	draw_colored_polygon(fill, FILL_COLOR)
+	_draw_grades(area)
 	draw_polyline(line, LINE_COLOR, 2.0, true)
 	var font := get_theme_default_font()
 	for i in range(stations.size()):

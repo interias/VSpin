@@ -258,3 +258,25 @@ def test_hanging_read_and_write_time_out_as_ble_error():
         asyncio.run(connection.read(CONTROL_POINT))
     with pytest.raises(BleError, match="nicht beschreibbar"):
         asyncio.run(connection.write(CONTROL_POINT, b"\x00"))
+
+
+def test_concurrent_disconnects_close_the_device_once():
+    # Forgetting a trainer disconnects while the sample loop, woken by the disconnect, does the same. bleak's WinRT
+    # client only checks `services` on entry: a second call running in parallel then iterates `None` (TypeError).
+    connection, client = connect()
+
+    async def winrt_disconnect() -> None:
+        if client.services is None:
+            return
+        await asyncio.sleep(0.01)
+        for _ in client.services:
+            pass
+        client.services = None
+
+    client.disconnect = winrt_disconnect
+
+    async def scenario() -> None:
+        await asyncio.gather(connection.disconnect(), connection.disconnect())
+
+    asyncio.run(scenario())
+    assert client.services is None
