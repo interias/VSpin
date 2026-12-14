@@ -1647,6 +1647,38 @@ Dialog. „Fahrt beenden“ ohne Ergebnis öffnet ihn sofort (Zustand `saving`).
 Nur per Test belegt, nicht im Fenster gesichtet (`tests/test_ride_save_dialog.gd`, Layout in 960×1040, 1920×1080 und
 1152×648). Ebenso offen ist die Abnahme mit echter Bridge und echtem Garmin-Upload durch den Nutzer.
 
+## Live-Look (Entwicklerwerkzeug)
+
+Farbton, Himmel und Lautstärken ändern, während die Fahrt läuft. Nur im Debug-Build aus dem Projektordner (nativ, nicht
+Docker, nie Web oder Release) und nur mit dem Schalter `--live-look` hinter `--`:
+
+```
+godot --path games/island-ride -- --live-look
+```
+
+Danach `games/island-ride/dev/live_look.json` anlegen und speichern (git-ignoriert). Alle Schlüssel sind optional:
+
+```json
+{
+  "nature_tint": {"grass": [1.4, 1.1, 0.8], "leafsGreen": [1.0, 1.0, 0.9]},
+  "sky": {"time": 19.5, "weather": "light_clouds", "season": "autumn"},
+  "sound_volume": 0.5,
+  "wind_volume": 0.2
+}
+```
+
+| Schlüssel | Werte |
+|---|---|
+| `nature_tint` | je Materialname der Kenney-Modelle `[r, g, b]`, Faktoren 0–4 über dem Farbton der Jahreszeit |
+| `sky.time` | Stunde 0–24, `realtime` oder `timelapse` |
+| `sky.weather` | `clear`, `light_clouds`, `overcast`, `rain` oder `changing` |
+| `sky.season` | `almond`, `spring`, `summer`, `autumn`, `winter` oder `real` |
+| `sound_volume`, `wind_volume` | 0–1 |
+
+Die Datei wird alle 0,5 s gelesen. Es gilt „Einstellungen des Spielers + Datei“: ein gelöschter Schlüssel kehrt zum
+Spielerwert zurück, gespeichert wird nichts davon. Eine ungültige Datei zeigt eine Warnung im HUD, der letzte gültige
+Stand bleibt. Solange `sky` überschrieben ist, gibt es keine Erfolge für Wetter, Tageszeit und Jahreszeit.
+
 ## Konfiguration
 
 `config.cfg` (ConfigFile/INI) – Änderungen wirken beim nächsten Start, ohne Codeänderung:

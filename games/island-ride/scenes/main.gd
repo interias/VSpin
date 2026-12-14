@@ -396,6 +396,8 @@ var sky: SkyController = null
 var speed_effects: SpeedEffects
 ## Ton (#44), Kind `Sound`.
 var sound: RideSound
+## Entwicklerwerkzeug Live-Look (DevLiveLook), Kind `LiveLook`; null ohne Schalter.
+var live_look: DevLiveLook = null
 ## Kamera-Modus (CAMERA_*) und Zeit seit seinem Beginn (s).
 var camera_mode := CAMERA_FOLLOW
 var camera_shot_s := 0.0
@@ -542,6 +544,10 @@ func _ready() -> void:
 	sound.setup(self)
 	sound.apply_settings(settings_menu.settings.sound_enabled, settings_menu.settings.sound_volume,
 			settings_menu.settings.wind_volume)
+	if DevLiveLook.is_enabled():
+		live_look = DevLiveLook.new()
+		add_child(live_look)
+		live_look.setup(self)
 	hud.celebration_shown.connect(func(_text): sound.play_ui(RideSound.UI_CELEBRATION))
 	bus = BusClient.from_config(config)
 	arcade_stage.bus = bus
@@ -1015,13 +1021,16 @@ func _check_level(announce: bool = true) -> void:
 ## Ereignisse je voller Kilometer (gesamt): Strecke, Wetter, Tageszeit und Jahreszeit (#39; die Mandelblüte zählt als
 ## Frühling, Season.achievement_season) beim Fahren.
 func _km_events() -> Array:
-	return [
+	var events := [
 		{"type": Achievements.EVENT_DISTANCE, "total_km": _km_before + stats.distance_m / 1000.0,
 			"ride_km": stats.distance_m / 1000.0},
 		{"type": Achievements.EVENT_WEATHER, "state": sky.weather.state},
 		{"type": Achievements.EVENT_TIME_OF_DAY, "hour": sky.clock.local_hour()},
 		{"type": Achievements.EVENT_SEASON, "season": Season.achievement_season(sky.season())},
 	]
+	if live_look != null and live_look.overrides_sky():
+		return events.slice(0, 1)  # vorgetäuschter Himmel schaltet keinen Erfolg frei
+	return events
 
 
 ## Zählen die Runden dieser Fahrt für Bestzeit, Medaillen, Segmentzeiten und Ghost? Nur in der Rundfahrt – im Training
