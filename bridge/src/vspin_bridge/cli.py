@@ -241,7 +241,10 @@ async def _run(
         watcher = asyncio.create_task(_watch_stop_file(stop_file, stop))
     parent_watcher = None
     if parent_pid is not None:
-        parent_watcher = asyncio.create_task(_watch_parent(parent_pid, stop, console))
+        handover = None if stop_file is None else stop_file.with_name(stop_file.name + ".parent")
+        if handover is not None:
+            handover.unlink(missing_ok=True)
+        parent_watcher = asyncio.create_task(_watch_parent(parent_pid, stop, console, handover))
     try:
         await Bridge(source, console, sessions_dir, wait_for_client, host, port, heart_rate=heart_rate).run(stop)
     except BusStartError as exc:
@@ -284,13 +287,33 @@ async def _watch_stop_file(path: Path, stop: asyncio.Event) -> None:
     stop.set()
 
 
-async def _watch_parent(pid: int, stop: asyncio.Event, console: Console) -> None:
+async def _watch_parent(pid: int, stop: asyncio.Event, console: Console, handover: Path | None = None) -> None:
     """Wächter auf den Elternprozess (Spiel): endet das Spiel ohne Stoppdatei – Absturz, „Stop“ im Editor,
-    TerminateProcess –, beendet sich die Bridge selbst sauber, statt unsichtbar weiterzulaufen."""
-    while process_alive(pid):
-        await asyncio.sleep(PARENT_POLL_S)
+    TerminateProcess –, beendet sich die Bridge selbst sauber, statt unsichtbar weiterzulaufen.
+
+    Startet das Spiel sich neu, steht die PID des neuen in `handover`; dann wacht die Bridge über diesen Prozess."""
+    while True:
+        while process_alive(pid):
+            await asyncio.sleep(PARENT_POLL_S)
+        successor = _take_handover(handover)
+        if successor is None or not process_alive(successor):
+            break
+        console.info(f"vspin-bridge: Spiel neu gestartet, Elternprozess ist jetzt {successor}")
+        pid = successor
     console.info(f"vspin-bridge: Elternprozess {pid} läuft nicht mehr – beende")
     stop.set()
+
+
+def _take_handover(path: Path | None) -> int | None:
+    """Liest und löscht die Übergabedatei des Spiels; None ohne (lesbare) PID."""
+    if path is None:
+        return None
+    try:
+        pid = int(path.read_text(encoding="utf-8"))
+        path.unlink()
+    except (OSError, ValueError):
+        return None
+    return pid
 
 
 def process_alive(pid: int) -> bool:

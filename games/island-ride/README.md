@@ -626,13 +626,13 @@ nicht mit Ghost, #43) fragt man `ghost_active()` der Hauptszene ab.
 
 Rundfahrt und Training stehen während der Fahrt in `savegame.ride.dat` neben dem Spielstand (alle 5 s, bei jedem
 Zustandswechsel und beim Schließen; im Web im Browser-Speicher). Beim nächsten Start fragt das Spiel: **Fortsetzen**
-(beginnt pausiert, `P` fährt weiter) oder **Verwerfen**. Ein sauberes Beenden trägt die Fahrt wie bisher ins
+(beginnt pausiert, `P` fährt weiter; ohne Frage nur nach dem Live-Look-Neustart) oder **Verwerfen**. Ein sauberes Beenden trägt die Fahrt wie bisher ins
 Fahrtenbuch ein; fortgesetzt ersetzt sie diesen Eintrag. Logik in `src/ride_resume.gd`.
 
 | Fall | Folge |
 |---|---|
 | Bridge lief weiter | eine FIT-Datei über die ganze Fahrt (gleiche `ride_id`) |
-| Bridge neu gestartet (auch: die vom Spiel gestartete endet mit ihm) | FIT-Datei nur ab dem Neustart, `<ride_id>-2`, Upload vorab aus; der Teil davor steht nur in der alten Session-CSV |
+| Bridge neu gestartet (auch: die vom Spiel gestartete endet mit ihm, außer beim Live-Look-Neustart) | FIT-Datei nur ab dem Neustart, `<ride_id>-2`, Upload vorab aus; der Teil davor steht nur in der alten Session-CSV |
 | Fortgesetzt mit `--live-look` oder nach geänderter Strecke/Logik | Entwickler-Fahrt: keine Bestzeit, kein Ghost, kein Garmin-Upload |
 | Arcade | wird nicht festgehalten |
 
@@ -1677,6 +1677,7 @@ Danach `games/island-ride/dev/live_look.json` anlegen und speichern (git-ignorie
   "nature_tint": {"grass": [1.4, 1.1, 0.8], "leafsGreen": [1.0, 1.0, 0.9]},
   "sky": {"time": 19.5, "weather": "light_clouds", "season": "autumn"},
   "world": {"seed": 5, "vegetation": 1.5, "hills": 1.3},
+  "restart": 1,
   "sound_volume": 0.5,
   "wind_volume": 0.2
 }
@@ -1692,6 +1693,7 @@ Danach `games/island-ride/dev/live_look.json` anlegen und speichern (git-ignorie
 | `world.vegetation` | 0–2: Dichte von Gras, Sträuchern, Feldern (Standard 1) |
 | `world.hills` | 0–3: Höhe der Berge abseits der Straße (Standard 1); Straße und Steigungen bleiben |
 | `world.rebuild` | ganze Zahl: eine neue Zahl baut die Landschaft mit denselben Werten noch einmal |
+| `restart` | ganze Zahl ab 0: eine **neue** Zahl startet das Spiel neu und setzt die Fahrt fort |
 | `sound_volume`, `wind_volume` | 0–1 |
 
 Die Datei wird alle 0,5 s gelesen. Es gilt „Einstellungen des Spielers + Datei“: ein gelöschter Schlüssel kehrt zum
@@ -1708,8 +1710,33 @@ eine **Entwickler-Fahrt** (keine Bestzeit, kein Ghost, kein Garmin-Upload). Län
 Insel-Strecke.
 
 **Ohne Neustart nicht änderbar:** Skripte (auch die Konstanten darin, z. B. Baumarten oder Farben), Szenen, Shader,
-Modelle und Texturen, die Strecke selbst und die Fahrtlogik. Dafür das Spiel neu starten und die **Unterbrochene
-Fahrt** fortsetzen.
+Modelle und Texturen, die Strecke selbst und die Fahrtlogik. Dafür gibt es `restart`.
+
+### Strecke und Fahrtlogik ändern (`restart`)
+
+Skripte ändern, speichern, dann in `live_look.json` eine neue Zahl bei `restart` eintragen. Das Spiel
+
+1. lädt alle Skripte und Szenen probeweise in einem eigenen Prozess (`tools/check_scripts.gd`); lädt eines nicht,
+   passiert nichts, die Fahrt läuft weiter und das HUD meldet es (nach der Korrektur wieder eine neue Zahl),
+2. hält die Fahrt fest, startet sich mit denselben Argumenten neu und beendet sich,
+3. setzt die Fahrt ohne Frage fort, **pausiert** (`P`).
+
+Eine vom Spiel gestartete Bridge läuft dabei weiter: eine Session, eine FIT-Datei. Während der Lücke setzt sie die
+Grundlast (Steigung 0, kein ERG); nach `P` kommen Steigung bzw. ERG-Zielleistung neu. Die Fahrt ist danach eine
+**Entwickler-Fahrt**. Nach einem Absturz oder normalen Beenden fragt das Spiel wie immer.
+
+| Nach einer Änderung an der Strecke | Folge |
+|---|---|
+| Position | gleiche gefahrene Kilometer; bei anderer Länge ist das eine andere Stelle der Runde (das HUD nennt beide Längen) |
+| Distanz, Fahrzeit, Energie, Puls | unverändert |
+| Rundenzeiten, andere Länge (> 1 m) | fertige Runden bleiben; die laufende beginnt an der neuen Stelle (beim ersten Mal kürzer als eine Runde), Segmentzeiten ab hier |
+| Rundenzeiten, gleiche Länge | laufen weiter, auch wenn sich die Form geändert hat |
+| Trainingsphase | zeitbasiert, unverändert. Die Einheit selbst kommt aus der gehaltenen Fahrt: Änderungen an `trainings/*.json` wirken erst in der nächsten Fahrt |
+
+Nicht möglich im Arcade, im Ergebnis und vor dem ersten Meter; im Menü startet nur das Spiel neu. Eine neu angelegte
+`class_name` braucht vorher `godot --headless --path games/island-ride --import`. Änderungen an `config.cfg [bridge]`
+und am Bridge-Code wirken erst, wenn die Bridge neu startet. Das neue Spiel schreibt nicht mehr in die alte Konsole,
+und Godot-Schalter vor `--` (außer `--path`) werden nicht übernommen.
 
 ## Konfiguration
 

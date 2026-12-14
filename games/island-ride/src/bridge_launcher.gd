@@ -75,6 +75,8 @@ var companion_args := PackedStringArray()
 ## Programm des Begleiters (`[companion] program`, aufgelöst) – ein anderes als das der Bridge.
 var companion_program := ""
 var companion_failed := false
+## Bridge taken over from the game before a restart (DevRestart): no child of this process, so it is not watched.
+var adopted := false
 
 var _enabled: bool
 var _companion_wanted := false
@@ -141,6 +143,26 @@ func begin() -> void:
 		_launch()
 
 
+## Restart of the game (DevRestart): the new game `successor_pid` becomes the parent of the own bridge (the bridge reads
+## it from `<stop file>.parent` once this process is gone). The bridge keeps running; the own companion ends.
+func release(successor_pid: int) -> void:
+	_stop_companion_now(STOP_TIMEOUT_S)
+	if state != STATE_OWN:
+		return
+	var file := FileAccess.open(_stop_file + ".parent", FileAccess.WRITE)
+	if file != null:
+		file.store_string(str(successor_pid))
+		file.close()
+	state = STATE_SHARED
+
+
+## Instead of `begin` after a restart: the bridge released by the previous game is this game's own again.
+func adopt() -> void:
+	if _enabled and state == STATE_OFF:
+		state = STATE_OWN
+		adopted = true
+
+
 ## Begleiter gewünscht (Einstellung) und schon einer am Bus gemeldet (`BusClient.companion_seen`)? Wirkt ab dem nächsten
 ## `poll`; das Ausschalten und ein vom Spiel nicht gestarteter Begleiter ändern nichts an fremden Prozessen.
 func set_companion(wanted: bool, present: bool) -> void:
@@ -167,7 +189,7 @@ func poll(delta_s: float) -> void:
 				_launch()
 		STATE_OWN:
 			_watch_s += delta_s
-			if _watch_s >= WATCH_INTERVAL_S:
+			if not adopted and _watch_s >= WATCH_INTERVAL_S:
 				_watch_s = 0.0
 				if not _processes.is_running(pid):
 					push_warning("BridgeLauncher: die gestartete Bridge hat sich beendet (%s)" % " ".join(args))
@@ -210,6 +232,8 @@ func _stop_bridge(timeout_s: float) -> bool:
 	if state != STATE_OWN and state != STATE_FAILED:
 		return true
 	state = STATE_STOPPED
+	if adopted:
+		return _stop_adopted(timeout_s)
 	if not _processes.is_running(pid):
 		return true
 	_write_stop_file(_stop_file)
@@ -221,6 +245,16 @@ func _stop_bridge(timeout_s: float) -> bool:
 	push_warning("BridgeLauncher: Bridge endet nicht innerhalb von %.1f s, beende sie hart" % timeout_s)
 	_processes.kill(pid)
 	return false
+
+
+## The adopted bridge has no process handle here: it removes the stop file when it ends. If it does not, its parent
+## watcher ends it once this game is gone.
+func _stop_adopted(timeout_s: float) -> bool:
+	_write_stop_file(_stop_file)
+	var deadline := Time.get_ticks_msec() + int(timeout_s * 1000.0)
+	while FileAccess.file_exists(_stop_file) and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(50)
+	return not FileAccess.file_exists(_stop_file)
 
 
 ## Hinweis für den Radstatus, solange der Bus nicht verbunden ist ("" = Standardhinweis zum Start von Hand).

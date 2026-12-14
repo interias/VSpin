@@ -228,6 +228,34 @@ def test_hard_killed_parent_stops_bridge_cleanly(bridge_process, bus_client, tmp
     assert "Traceback" not in bridge.log()
 
 
+def test_restarted_game_takes_over_as_parent(bridge_process, bus_client, tmp_path):
+    """Neustart des Spiels (DevRestart): steht die PID des neuen in `<Stoppdatei>.parent`, überlebt die Bridge das Ende
+    des alten und endet erst mit dem neuen."""
+    old, new = _sleeper(), _sleeper()
+    try:
+        bridge = bridge_process(
+            "--source", "sim", "--sim-cadence", "80", "--sessions-dir", str(tmp_path), "--parent-pid", str(old.pid)
+        )
+        handover = bridge.stop_file.with_name(bridge.stop_file.name + ".parent")
+        client = connect(bus_client)
+        telemetry(client, 4)
+        handover.write_text(str(new.pid), encoding="utf-8")
+        old.kill()
+        old.wait(timeout=5)
+        time.sleep(1.5)
+        assert bridge.proc.poll() is None, "der Nachfolger lebt: Bridge läuft weiter"
+        assert not handover.exists()
+        new.kill()
+        new.wait(timeout=5)
+        bridge.proc.wait(timeout=5)
+    finally:
+        for parent in (old, new):
+            if parent.poll() is None:
+                parent.kill()
+    assert bridge.stop() == 0
+    assert "Traceback" not in bridge.log()
+
+
 def test_parent_pid_that_does_not_exist_stops_at_once(tmp_path):
     """Zeigt --parent-pid auf keinen Prozess, endet die Bridge sofort sauber und läuft nicht ewig."""
     started = time.monotonic()
